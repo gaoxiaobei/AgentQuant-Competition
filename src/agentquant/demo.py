@@ -1,12 +1,16 @@
 """Composition for the synthetic fixture and built-in strategies."""
 
 import argparse
+from collections.abc import Callable
+from datetime import date
 from functools import cache
 from hashlib import sha256
 
+from pydantic import ValidationError
+
 from .contracts import EvaluationResult, RunSpec
 from .demo_catalog import DATASET_ID, RULES_VERSION, dataset_bytes
-from .evaluator import Dataset, Rules, evaluate
+from .evaluator import Dataset, MarketDataError, Rules, evaluate
 from .sdk import Decision, Keep, Snapshot, StrategyContext, Target, Weight
 
 RULES = Rules(version=RULES_VERSION, initial_cash="100000.00", fee_bps=2, lot_size=100)
@@ -40,17 +44,23 @@ BASELINES = {"cash": CashStrategy, "factor-rank": FactorRankStrategy}
 def load_dataset(dataset_id: str, expected_sha256: str | None = None) -> Dataset:
     content = dataset_bytes(dataset_id)
     if expected_sha256 is not None and sha256(content).hexdigest() != expected_sha256:
-        raise ValueError("dataset differs from the locked snapshot")
-    dataset = Dataset.model_validate_json(content)
+        raise MarketDataError("dataset differs from the locked snapshot")
+    try:
+        dataset = Dataset.model_validate_json(content)
+    except ValidationError as error:
+        raise MarketDataError("dataset does not match its published schema") from error
     if dataset.id != dataset_id:
-        raise ValueError("dataset ID differs from its manifest")
+        raise MarketDataError("dataset ID differs from its manifest")
     return dataset
 
 
-def run(spec: RunSpec) -> EvaluationResult:
+def run(spec: RunSpec, *, on_progress: Callable[[date], None] | None = None) -> EvaluationResult:
     if spec.rules_version != RULES.version:
         raise ValueError("unknown demo rules version")
-    return evaluate(load_dataset(spec.dataset_id, spec.dataset_sha256), BASELINES[spec.baseline_id](), RULES, spec.seed)
+    return evaluate(
+        load_dataset(spec.dataset_id, spec.dataset_sha256), BASELINES[spec.baseline_id](), RULES, spec.seed,
+        on_progress=on_progress,
+    )
 
 
 def main() -> None:

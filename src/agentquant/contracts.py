@@ -121,6 +121,16 @@ class RunError(Contract):
     message: str
 
 
+class RunAttempt(Contract):
+    number: int
+    status: Literal["RUNNING", "EXPIRED", "SUCCEEDED", "FAILED"]
+    started_at: datetime
+    heartbeat_at: datetime
+    finished_at: datetime | None
+    completed_through: date | None
+    error: RunError | None
+
+
 class ErrorResponse(RunError):
     request_id: UUID
 

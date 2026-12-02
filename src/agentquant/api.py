@@ -10,7 +10,7 @@ from typing import Annotated
 from uuid import UUID
 
 from fastapi import FastAPI, Query, Request
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, Response
 
 from . import accounts, competition, reviews, uploads
 from .contracts import (
@@ -22,7 +22,9 @@ from .contracts import (
     ErrorResponse,
     EvaluationResult,
     Metrics,
+    OrderShortfall,
     Run,
+    RunAttempt,
     Submission,
     TradePage,
 )
@@ -151,6 +153,28 @@ def create_app(
     ) -> TradePage:
         trades = run_result(run_id, jobs, team).trades
         return TradePage(offset=offset, limit=limit, total=len(trades), items=trades[offset:offset + limit])
+
+    @app.get(f"{prefix}/runs/{{run_id}}/result/download", operation_id="downloadRunResult", responses=result_errors,
+             response_class=Response, response_model=None)
+    def download_result(run_id: UUID, jobs: Store, team: accounts.ValidationTeam) -> Response:
+        result = run_result(run_id, jobs, team)
+        return Response(
+            result.model_dump_json(), media_type="application/json",
+            headers={"Content-Disposition": f'attachment; filename="{run_id}.json"', "Cache-Control": "private, no-store"},
+        )
+
+    @app.get(f"{prefix}/runs/{{run_id}}/order-shortfalls", operation_id="listOrderShortfalls", responses=result_errors)
+    def order_shortfalls(
+        run_id: UUID, jobs: Store, team: accounts.ValidationTeam,
+        offset: Annotated[int, Query(ge=0, le=2**31 - 1)] = 0,
+        limit: Annotated[int, Query(ge=1, le=500)] = 100,
+    ) -> tuple[OrderShortfall, ...]:
+        return run_result(run_id, jobs, team).order_shortfalls[offset:offset + limit]
+
+    @app.get(f"{prefix}/runs/{{run_id}}/attempts", operation_id="listRunAttempts", responses=not_found)
+    def run_attempts(run_id: UUID, jobs: Store, team: accounts.ValidationTeam) -> list[RunAttempt]:
+        run_status(run_id, jobs, team)
+        return jobs.list_attempts(run_id)
 
     return app
 

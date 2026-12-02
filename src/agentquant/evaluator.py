@@ -1,5 +1,6 @@
 """Replay daily market data against an isolated or trusted strategy adapter."""
 
+from collections.abc import Callable
 from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Annotated, Literal
@@ -100,7 +101,10 @@ class Rules(Contract):
     allow_odd_lot_sale: bool = True
 
 
-def evaluate(dataset: Dataset, strategy: Strategy, rules: Rules, seed: int = 0) -> EvaluationResult:
+def evaluate(
+    dataset: Dataset, strategy: Strategy, rules: Rules, seed: int = 0,
+    *, on_progress: Callable[[date], None] | None = None,
+) -> EvaluationResult:
     cash = rules.initial_cash
     holdings: dict[str, int] = {}
     marks: dict[str, Decimal] = {}
@@ -172,6 +176,8 @@ def evaluate(dataset: Dataset, strategy: Strategy, rules: Rules, seed: int = 0) 
         )
         accounts.append(AccountDay(trading_date=day.trading_date, cash=cash, positions=positions))
         if index == len(dataset.days) - 1:
+            if on_progress is not None:
+                on_progress(day.trading_date)
             break
 
         snapshot = Snapshot(
@@ -202,6 +208,8 @@ def evaluate(dataset: Dataset, strategy: Strategy, rules: Rules, seed: int = 0) 
         except ValueError as error:
             raise StrategyDecisionError(str(error)) from error
         decisions.append(DecisionDay(trading_date=day.trading_date, decision=decision))
+        if on_progress is not None:
+            on_progress(day.trading_date)
 
     high = rules.initial_cash
     drawdown = Decimal(0)

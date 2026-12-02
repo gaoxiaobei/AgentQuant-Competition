@@ -5,12 +5,12 @@ import sqlite3
 from collections.abc import Callable
 from contextlib import closing, contextmanager
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from pathlib import Path
 from time import time
 from uuid import UUID, uuid4
 
-from .contracts import ArchiveSource, CreateRun, CreateSubmission, EvaluationResult, Run, RunError, RunSpec, Submission
+from .contracts import ArchiveSource, CreateRun, CreateSubmission, EvaluationResult, Run, RunAttempt, RunError, RunSpec, Submission
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS submissions (
@@ -34,6 +34,21 @@ CREATE TABLE IF NOT EXISTS runs (
     error TEXT,
     UNIQUE (team_id, idempotency_key)
 );
+"""
+
+
+ATTEMPT_SCHEMA = """
+CREATE TABLE IF NOT EXISTS run_attempts (
+    run_id TEXT NOT NULL REFERENCES runs(id),
+    number INTEGER NOT NULL,
+    status TEXT NOT NULL,
+    started_at REAL NOT NULL,
+    heartbeat_at REAL NOT NULL,
+    finished_at REAL,
+    completed_through TEXT,
+    error TEXT,
+    PRIMARY KEY (run_id, number)
+)
 """
 
 
@@ -64,6 +79,7 @@ class JobStore:
             for statement in SCHEMA.strip().rstrip(";").split(";"):
                 db.execute(statement)
             self.migrate_demo(db)
+            db.execute(ATTEMPT_SCHEMA)
             db.execute("CREATE INDEX IF NOT EXISTS submissions_team ON submissions(team_id)")
             db.execute("CREATE INDEX IF NOT EXISTS runs_queue ON runs(status, created_at)")
 
@@ -178,6 +194,12 @@ class JobStore:
         with self.transaction() as db:
             now = time()
             db.execute(
+                """UPDATE run_attempts SET status = 'EXPIRED', finished_at = ?
+                   WHERE status = 'RUNNING' AND run_id IN (
+                       SELECT id FROM runs WHERE status = 'RUNNING' AND lease_until <= ?
+                   )""", (now, now),
+            )
+            db.execute(
                 """UPDATE runs SET status = 'FAILED', error = ?, lease_token = NULL, lease_until = NULL
                    WHERE status = 'RUNNING' AND lease_until <= ? AND attempts >= 2""",
                 (expired.model_dump_json(), now),
@@ -188,23 +210,80 @@ class JobStore:
                        SELECT id FROM runs WHERE status = 'QUEUED'
                            OR (status = 'RUNNING' AND lease_until <= ? AND attempts < 2)
                        ORDER BY created_at, id LIMIT 1
-                   ) RETURNING spec""",
+                   ) RETURNING id, spec, attempts""",
                 (token, now + lease_seconds, now),
             ).fetchone()
-        return Claim(RunSpec.model_validate_json(row["spec"]), token) if row else None
-
-    def finish(self, claim: Claim, outcome: EvaluationResult | RunError) -> bool:
-        result = isinstance(outcome, EvaluationResult)
-        with self.transaction() as db:
-            cursor = db.execute(
-                """UPDATE runs SET status = ?, result = ?, error = ?, lease_token = NULL, lease_until = NULL
-                   WHERE id = ? AND status = 'RUNNING' AND lease_token = ? AND lease_until > ?""",
-                ("SUCCEEDED" if result else "FAILED",
-                 outcome.model_dump_json() if result else None,
-                 None if result else outcome.model_dump_json(),
-                 str(claim.spec.run_id), claim.token, time()),
+            if row is None:
+                return None
+            db.execute(
+                """INSERT INTO run_attempts (run_id, number, status, started_at, heartbeat_at)
+                   VALUES (?, ?, 'RUNNING', ?, ?)""", (row["id"], row["attempts"], now, now),
             )
-            return cursor.rowcount == 1
+        return Claim(RunSpec.model_validate_json(row["spec"]), token)
+
+    def heartbeat(
+        self, claim: Claim, lease_seconds: float = 120, *, completed_through: date | None = None,
+    ) -> bool:
+        with self.transaction() as db:
+            now = time()
+            run = db.execute(
+                """UPDATE runs SET lease_until = ?
+                   WHERE id = ? AND status = 'RUNNING' AND lease_token = ? AND lease_until > ?
+                   RETURNING attempts""",
+                (now + lease_seconds, str(claim.spec.run_id), claim.token, now),
+            ).fetchone()
+            if run is None:
+                return False
+            db.execute(
+                """UPDATE run_attempts SET heartbeat_at = ?,
+                       completed_through = COALESCE(MAX(COALESCE(completed_through, ''), ?), completed_through)
+                   WHERE run_id = ? AND number = ?""",
+                (now, completed_through.isoformat() if completed_through else None,
+                 str(claim.spec.run_id), run["attempts"]),
+            )
+            return True
+
+    def list_attempts(self, run_id: UUID) -> list[RunAttempt]:
+        with self.connect() as db:
+            rows = db.execute(
+                "SELECT * FROM run_attempts WHERE run_id = ? ORDER BY number", (str(run_id),),
+            ).fetchall()
+        return [
+            RunAttempt(
+                number=row["number"], status=row["status"],
+                started_at=datetime.fromtimestamp(row["started_at"], UTC),
+                heartbeat_at=datetime.fromtimestamp(row["heartbeat_at"], UTC),
+                finished_at=datetime.fromtimestamp(row["finished_at"], UTC) if row["finished_at"] is not None else None,
+                completed_through=row["completed_through"],
+                error=RunError.model_validate_json(row["error"]) if row["error"] else None,
+            )
+            for row in rows
+        ]
+
+    def finish(self, claim: Claim, outcome: EvaluationResult | RunError, *, retry: bool = False) -> bool:
+        result = isinstance(outcome, EvaluationResult)
+        payload = outcome.model_dump_json()
+        attempt_status = "SUCCEEDED" if result else "FAILED"
+        with self.transaction() as db:
+            now = time()
+            run = db.execute(
+                """UPDATE runs
+                   SET status = CASE WHEN ? AND attempts < 2 THEN 'QUEUED' ELSE ? END,
+                       result = ?, error = CASE WHEN ? AND attempts < 2 THEN NULL ELSE ? END,
+                       lease_token = NULL, lease_until = NULL
+                   WHERE id = ? AND status = 'RUNNING' AND lease_token = ? AND lease_until > ?
+                   RETURNING attempts""",
+                (retry and not result, attempt_status, payload if result else None,
+                 retry and not result, None if result else payload, str(claim.spec.run_id), claim.token, now),
+            ).fetchone()
+            if run is None:
+                return False
+            db.execute(
+                """UPDATE run_attempts SET status = ?, finished_at = ?, error = ?
+                   WHERE run_id = ? AND number = ?""",
+                (attempt_status, now, None if result else payload, str(claim.spec.run_id), run["attempts"]),
+            )
+            return True
 
 
 def enqueue(db: sqlite3.Connection, spec: RunSpec, team_id: str, key: str, now: datetime) -> Run:

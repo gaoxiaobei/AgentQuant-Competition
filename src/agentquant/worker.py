@@ -2,25 +2,65 @@
 
 import argparse
 import logging
+from datetime import date
+from threading import Event, Thread
 from time import sleep
 
 from . import demo
 from .contracts import RunError
+from .evaluator import MarketDataError, StrategyDecisionError
 from .jobs import JobStore, local_database
 
 logger = logging.getLogger(__name__)
+
+
+class LeaseLost(Exception):
+    pass
 
 
 def run_once(jobs: JobStore) -> bool:
     claim = jobs.claim()
     if claim is None:
         return False
+    stop = Event()
+    lost_lease = Event()
+
+    def renew() -> None:
+        while not stop.wait(30):
+            try:
+                if jobs.heartbeat(claim):
+                    continue
+            except Exception:
+                logger.exception("Heartbeat failed for run %s", claim.spec.run_id)
+            lost_lease.set()
+            return
+
+    def progress(day: date) -> None:
+        if lost_lease.is_set() or not jobs.heartbeat(claim, completed_through=day):
+            raise LeaseLost
+
+    heartbeat = Thread(target=renew, daemon=True)
+    heartbeat.start()
+    retry = False
     try:
-        outcome = demo.run(claim.spec)
+        outcome = demo.run(claim.spec, on_progress=progress)
+    except LeaseLost:
+        logger.warning("Run %s lost its lease", claim.spec.run_id)
+        return True
+    except MarketDataError:
+        logger.exception("Data validation failed for run %s", claim.spec.run_id)
+        outcome = RunError(code="DATA_FAILED", message="评测数据未通过校验")
+    except StrategyDecisionError:
+        logger.exception("Invalid strategy decision for run %s", claim.spec.run_id)
+        outcome = RunError(code="STRATEGY_OUTPUT_INVALID", message="策略输出不符合规则")
     except Exception:
         logger.exception("Evaluation failed for run %s", claim.spec.run_id)
-        outcome = RunError(code="EVALUATION_FAILED", message="示例评测失败，请查看 Worker 日志")
-    if jobs.finish(claim, outcome):
+        outcome = RunError(code="PLATFORM_FAILED", message="评测平台执行失败")
+        retry = True
+    finally:
+        stop.set()
+        heartbeat.join()
+    if jobs.finish(claim, outcome, retry=retry):
         logger.info("Finished run %s", claim.spec.run_id)
     else:
         logger.warning("Run %s lost its lease", claim.spec.run_id)

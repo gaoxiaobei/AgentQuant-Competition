@@ -125,3 +125,32 @@ def test_registered_validation_and_official_runs(tmp_path, monkeypatch, sign_in)
         organizer.post(f"{admin}/leaderboards/{revised['id']}/publish").raise_for_status()
         assert owner.get(f"{contest}/leaderboard").json()["id"] == revised["id"]
         assert owner.get(f"{contest}/leaderboards/{original['id']}").json()["id"] == original["id"]
+
+
+def test_backup_restores_registered_dataset_and_result(tmp_path, monkeypatch) -> None:
+    from agentquant.backup import create_backup, verify_backup
+    from agentquant.contracts import CreateRun, CreateSubmission
+    from agentquant.jobs import JobStore
+
+    database = tmp_path / "live.sqlite3"
+    monkeypatch.setenv("AGENTQUANT_DB", str(database))
+    monkeypatch.setenv("AGENTQUANT_DATA_ROOT", str(tmp_path / "live-datasets"))
+    manifest = register_fixture("validation-backup")
+    store = JobStore(database)
+    team = "fixture-team"
+    sub = store.create_submission(CreateSubmission(
+        name="Cash", source={"kind": "baseline", "baseline_id": "cash"},
+    ), team)
+    run = store.create_run(
+        CreateRun(submission_id=sub.id, dataset_id=manifest.id), "run", "demo-v1", team,
+        dataset_sha256=manifest.evaluation_sha256,
+    )
+    assert run is not None and run_once(store)
+    destination = tmp_path / "restore-target"
+    create_backup(destination)
+    verify_backup(destination)
+    monkeypatch.setenv("AGENTQUANT_DB", str(destination / "jobs.sqlite3"))
+    monkeypatch.setenv("AGENTQUANT_DATA_ROOT", str(destination / "datasets"))
+    restored = JobStore(destination / "jobs.sqlite3")
+    assert restored.get_run(run.id, team) == store.get_run(run.id, team)
+    assert load_dataset(manifest.id, manifest.evaluation_sha256).id == manifest.id

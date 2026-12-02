@@ -1,10 +1,11 @@
-"""Local worker for platform-owned baselines."""
+"""Persisted evaluation worker for trusted baselines and isolated strategies."""
 
 import argparse
 import logging
 from datetime import date
 from threading import Event, Thread
 from time import sleep
+from uuid import uuid4
 
 from . import demo
 from .contracts import RunError
@@ -87,13 +88,30 @@ def main() -> None:
     if args.once:
         run_once(jobs)
         return
-    logger.info("Listening for local evaluation jobs")
+    worker_id = uuid4()
+    stop = Event()
+
+    def report_liveness() -> None:
+        while not stop.is_set():
+            try:
+                jobs.worker_heartbeat(worker_id)
+            except Exception:
+                logger.exception("Worker %s heartbeat could not be stored", worker_id)
+            stop.wait(10)
+
+    heartbeat = Thread(target=report_liveness, daemon=True)
+    heartbeat.start()
+    logger.info("Listening for evaluation jobs as %s", worker_id)
     try:
         while True:
             if not run_once(jobs):
                 sleep(0.5)
     except KeyboardInterrupt:
         logger.info("Worker stopped")
+    finally:
+        stop.set()
+        heartbeat.join()
+        jobs.worker_stopped(worker_id)
 
 
 if __name__ == "__main__":

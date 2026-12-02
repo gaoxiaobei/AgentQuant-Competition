@@ -84,6 +84,7 @@ class JobStore:
                 db.execute(statement)
             self.migrate_demo(db)
             db.execute(ATTEMPT_SCHEMA)
+            db.execute("CREATE TABLE IF NOT EXISTS worker_processes (id TEXT PRIMARY KEY, heartbeat_at REAL NOT NULL)")
             db.execute("CREATE INDEX IF NOT EXISTS submissions_team ON submissions(team_id)")
             db.execute("CREATE INDEX IF NOT EXISTS runs_queue ON runs(status, created_at)")
 
@@ -234,6 +235,18 @@ class JobStore:
             return None
         result = EvaluationResult.model_validate_json(row["result"]) if row["result"] else None
         return run, result
+
+    def worker_heartbeat(self, worker_id: UUID) -> None:
+        with self.connect() as db:
+            db.execute(
+                """INSERT INTO worker_processes VALUES (?, ?)
+                   ON CONFLICT (id) DO UPDATE SET heartbeat_at = excluded.heartbeat_at""",
+                (str(worker_id), time()),
+            )
+
+    def worker_stopped(self, worker_id: UUID) -> None:
+        with self.connect() as db:
+            db.execute("UPDATE worker_processes SET heartbeat_at = 0 WHERE id = ?", (str(worker_id),))
 
     def archive_bytes(self, spec: RunSpec) -> bytes:
         archive = spec.archive

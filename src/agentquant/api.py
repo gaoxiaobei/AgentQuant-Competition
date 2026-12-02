@@ -12,7 +12,7 @@ from uuid import UUID
 from fastapi import FastAPI, Query, Request
 from fastapi.responses import JSONResponse, Response
 
-from . import accounts, competition, reviews, uploads
+from . import accounts, competition, operations, reviews, uploads
 from .contracts import (
     BaselineSource,
     Catalog,
@@ -65,6 +65,7 @@ def create_app(
                                                   409: {"model": ErrorResponse}})
     app.include_router(uploads.router, responses={**auth_errors, 404: {"model": ErrorResponse},
                                                   409: {"model": ErrorResponse}})
+    app.include_router(operations.router, responses=auth_errors)
     prefix = "/api/v1"
     not_found = {**auth_errors, 404: {"model": ErrorResponse}}
     result_errors = {**not_found, 409: {"model": ErrorResponse}}
@@ -76,6 +77,12 @@ def create_app(
             status_code=exc.status, content=body.model_dump(mode="json"),
             headers={"X-Request-ID": str(body.request_id)},
         )
+
+    @app.get("/healthz", include_in_schema=False)
+    def health(jobs: Store) -> dict[str, str]:
+        with jobs.connect() as db:
+            db.execute("SELECT 1 FROM runs LIMIT 1").fetchone()
+        return {"status": "ok"}
 
     @app.get(f"{prefix}/catalog", operation_id="getCatalog")
     def catalog() -> Catalog:
@@ -190,8 +197,14 @@ def create_app(
         return run_result(run_id, jobs, team).metrics
 
     @app.get(f"{prefix}/runs/{{run_id}}/equity", operation_id="getRunEquity", responses=result_errors)
-    def run_equity(run_id: UUID, jobs: Store, team: accounts.ValidationTeam) -> tuple[EquityPoint, ...]:
-        return run_result(run_id, jobs, team).equity
+    def run_equity(
+        run_id: UUID, jobs: Store, team: accounts.ValidationTeam,
+        max_points: Annotated[int | None, Query(ge=2, le=5000)] = None,
+    ) -> tuple[EquityPoint, ...]:
+        equity = run_result(run_id, jobs, team).equity
+        if max_points is None or len(equity) <= max_points:
+            return equity
+        return tuple(equity[index * (len(equity) - 1) // (max_points - 1)] for index in range(max_points))
 
     @app.get(f"{prefix}/runs/{{run_id}}/trades", operation_id="listRunTrades", responses=result_errors)
     def run_trades(
@@ -223,6 +236,16 @@ def create_app(
     def run_attempts(run_id: UUID, jobs: Store, team: accounts.ValidationTeam) -> list[RunAttempt]:
         run_status(run_id, jobs, team)
         return jobs.list_attempts(run_id)
+
+    @app.get(f"{prefix}/runs/{{run_id}}/logs", operation_id="downloadRunLog", responses=not_found,
+             response_class=Response, response_model=None)
+    def download_log(run_id: UUID, jobs: Store, team: accounts.ValidationTeam) -> Response:
+        attempts = run_attempts(run_id, jobs, team)
+        payload = "".join(attempt.model_dump_json() + "\n" for attempt in attempts)
+        return Response(
+            payload, media_type="application/x-ndjson",
+            headers={"Content-Disposition": f'attachment; filename="{run_id}.ndjson"', "Cache-Control": "private, no-store"},
+        )
 
     return app
 

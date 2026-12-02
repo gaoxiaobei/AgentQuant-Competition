@@ -109,3 +109,24 @@ uv run --locked python -m agentquant.datasets --manifest manifest.json --public 
 ```
 
 `DatasetManifest` 定义分区、对象摘要、交易日、列字典及授权队伍。注册会校验对象摘要、交易日及因子模式，并按内容摘要存档。已登记版本不可被其他内容覆盖。正式配置可指定 `official_dataset_id`、起止交易日和 `trading_rules`，封榜保存规则快照，创建正式批次时核对已登记数据和质量报告。组委会和数据负责人负责按正式规则确认交易日历、质量口径及数据授权。
+
+## 正式批次更正和发布证据
+
+正式配置可指定版本化 `scoring_rules`、报告截止与补交截止。计分支持净收益的线性转换并限制在 0 至 100、按维度加权的报告分和按规则配置的同分排序。应使用组委会批准的规则。演示仍沿用 `demo-score-v1`。
+
+报告附件先通过 `POST /api/v1/report-attachments?name=...` 提交二进制内容，随后在报告中引用 `attachment_ids`。评委只能下载其所分配报告版本关联的附件。组织者可从 `/admin/leaderboards/{id}/evidence` 核查发布版本的来源和计分规则。
+
+数据负责人登记更正快照后，组织者用 `POST /api/v1/admin/official-runs/corrections` 提交 `dataset_id`、`supersedes` 和原因。新批次沿用冻结队伍和策略，旧榜单在新榜单发布前继续公开。已公开历史版本可通过 `/competitions/{competition_id}/leaderboards/{id}` 查询。
+
+## 运维与恢复演练
+
+`GET /healthz` 检查 API 到数据库的连通性。组织者可查询 `/api/v1/admin/operations` 的队列、Worker 存活、数据迟到和磁盘状态，以及 `/api/v1/admin/audit-events` 的赛务记录。验证诊断可以从 `/runs/{run_id}/logs` 下载尝试日志。净值接口接受 `max_points` 展示采样参数，完整结果下载保留原始账本。
+
+在与服务相同的 `AGENTQUANT_DB` 和 `AGENTQUANT_DATA_ROOT` 配置下，可创建带校验清单的备份。
+
+```sh
+uv run --locked python -m agentquant.backup create /path/to/new-backup
+uv run --locked python -m agentquant.backup verify /path/to/new-backup
+```
+
+恢复演练先验证备份，再将副本拷贝到隔离位置。令隔离服务的 `AGENTQUANT_DB` 指向其中的 `jobs.sqlite3`，`AGENTQUANT_DATA_ROOT` 指向 `datasets`，然后核对旧任务、冻结回执和数据摘要。沙箱镜像由运维另行保存并按冻结记录中的镜像 ID 核验。生产备份周期、恢复目标、告警规则及负载门槛使用已批准的运维配置。

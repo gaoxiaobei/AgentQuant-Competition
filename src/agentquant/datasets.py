@@ -4,6 +4,7 @@ import argparse
 import os
 import re
 import tempfile
+from collections.abc import Iterator
 from datetime import date
 from hashlib import sha256
 from pathlib import Path
@@ -59,6 +60,7 @@ class SourceBatch(Contract):
     id: Title
     arrived_at: AwareDatetime
     supplied_at: AwareDatetime | None = None
+    expected_at: AwareDatetime | None = None
     sha256: Digest
 
 
@@ -126,14 +128,19 @@ def load_manifest(dataset_id: str) -> DatasetManifest | None:
     return manifest
 
 
-def published_manifests(team: str) -> list[DatasetManifest]:
+def registered_manifests() -> Iterator[DatasetManifest]:
     directory = registry_root() / "manifests"
-    manifests = (load_manifest(path.stem) for path in sorted(directory.glob("*.json")))
-    return [
-        manifest for manifest in manifests
-        if manifest is not None and manifest.partition in {"training", "validation"} and manifest.permits(team)
-    ]
+    for path in sorted(directory.glob("*.json")):
+        manifest = load_manifest(path.stem)
+        if manifest is not None:
+            yield manifest
 
+
+def published_manifests(team: str) -> list[DatasetManifest]:
+    return [
+        manifest for manifest in registered_manifests()
+        if manifest.partition in {"training", "validation"} and manifest.permits(team)
+    ]
 
 def read_object(checksum: str) -> bytes:
     if not re.fullmatch(r"[0-9a-f]{64}", checksum):

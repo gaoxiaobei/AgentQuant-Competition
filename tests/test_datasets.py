@@ -6,9 +6,10 @@ from fastapi.testclient import TestClient
 from pydantic import ValidationError
 
 from agentquant.api import create_app
-from agentquant.datasets import DatasetManifest, demo_factor_package, register_dataset, registry_root
+from agentquant.datasets import DatasetManifest, QualityReport, SourceBatch, demo_factor_package, register_dataset, registry_root
 from agentquant.demo import load_dataset
 from agentquant.evaluator import MarketDataError
+from agentquant.scoring import DEMO_SCORING
 from agentquant.worker import run_once
 
 
@@ -18,10 +19,13 @@ def register_fixture(dataset_id: str, partition="validation", *, teams=None):
     snapshot = dataset.model_dump_json().encode()
     package = demo_factor_package().model_copy(update={"id": dataset_id})
     public = package.model_dump_json().encode() if partition != "official" else None
-    report = b'{"status":"passed"}'
+    report = QualityReport(dataset_id=dataset_id, status="passed", checks={"coverage": True}).model_dump_json().encode()
     manifest = DatasetManifest(
         id=dataset_id, name=dataset_id, partition=partition, source="test data",
-        availability_policy="mock event time", source_batches=("batch-1",),
+        availability_policy="mock event time", source_batches=(
+            SourceBatch(id="batch-1", arrived_at=datetime(2026, 2, 10, 12, tzinfo=UTC),
+                        sha256=sha256(snapshot).hexdigest()),
+        ),
         trading_dates=tuple(day.trading_date for day in dataset.days),
         column_dictionary=package.columns, evaluation_sha256=sha256(snapshot).hexdigest(),
         public_sha256=sha256(public).hexdigest() if public else None, quality_report_sha256=sha256(report).hexdigest(),
@@ -73,6 +77,8 @@ def test_registered_validation_and_official_runs(tmp_path, monkeypatch, sign_in)
             "official_first_date": date(2026, 2, 5).isoformat(),
             "official_last_date": date(2026, 2, 10).isoformat(),
             "trading_rules": {"version": "audited-v1", "initial_cash": "75000.00", "fee_bps": 3, "lot_size": 100},
+            "report_deadline": "2026-02-11T08:00:00Z",
+            "scoring_rules": DEMO_SCORING.model_copy(update={"version": "audited-score-v1"}).model_dump(mode="json"),
         }
         organizer.put(f"{admin}/competitions/track-2", json=config).raise_for_status()
         dataset_url = f"{contest}/datasets/{validation.id}/download"
@@ -97,3 +103,25 @@ def test_registered_validation_and_official_runs(tmp_path, monkeypatch, sign_in)
         run_id = batch["runs"][0]["run"]["id"]
         result = organizer.get(f"{admin}/runs/{run_id}/result").raise_for_status().json()
         assert result["metrics"]["initial_cash"] == "75000.00"
+
+        exclusion = {"status": "REPORT_MISSING", "reason": "Missing approved report"}
+        organizer.put(f"{admin}/runs/{run_id}/leaderboard-exclusion", json=exclusion).raise_for_status()
+        original = organizer.post(f"{admin}/leaderboards").raise_for_status().json()
+        organizer.post(f"{admin}/leaderboards/{original['id']}/publish").raise_for_status()
+
+        corrected = register_fixture("official-2026-corrected", "official")
+        correction_request = {"dataset_id": corrected.id, "supersedes": batch["id"], "reason": "Approved correction"}
+        endpoint = f"{admin}/official-runs/corrections"
+        correction = organizer.post(endpoint, json=correction_request).raise_for_status().json()
+        assert correction["supersedes"] == batch["id"]
+        assert correction["dataset_sha256"] == corrected.evaluation_sha256
+        assert organizer.post(endpoint, json=correction_request).json()["id"] == correction["id"]
+        assert organizer.post(endpoint, json={**correction_request, "reason": "Different request"}).status_code == 409
+        assert owner.get(f"{contest}/leaderboard").json()["id"] == original["id"]
+        assert run_once(app.state.jobs)
+        revised_run = correction["runs"][0]["run"]["id"]
+        organizer.put(f"{admin}/runs/{revised_run}/leaderboard-exclusion", json=exclusion).raise_for_status()
+        revised = organizer.post(f"{admin}/leaderboards").raise_for_status().json()
+        organizer.post(f"{admin}/leaderboards/{revised['id']}/publish").raise_for_status()
+        assert owner.get(f"{contest}/leaderboard").json()["id"] == revised["id"]
+        assert owner.get(f"{contest}/leaderboards/{original['id']}").json()["id"] == original["id"]

@@ -55,6 +55,25 @@ class FactorPackage(Contract):
         return self
 
 
+class SourceBatch(Contract):
+    id: Title
+    arrived_at: AwareDatetime
+    supplied_at: AwareDatetime | None = None
+    sha256: Digest
+
+
+class QualityReport(Contract):
+    dataset_id: DatasetId
+    status: Literal["passed"]
+    checks: Annotated[dict[str, bool], Field(min_length=1)]
+
+    @model_validator(mode="after")
+    def check_passed(self) -> "QualityReport":
+        if not all(self.checks.values()):
+            raise ValueError("every declared check must pass")
+        return self
+
+
 class DatasetManifest(Contract):
     id: DatasetId
     name: Title
@@ -62,7 +81,7 @@ class DatasetManifest(Contract):
     schema_version: Literal["1"] = "1"
     source: str
     availability_policy: str
-    source_batches: Annotated[tuple[str, ...], Field(min_length=1)]
+    source_batches: Annotated[tuple[SourceBatch, ...], Field(min_length=1)]
     trading_dates: Annotated[tuple[date, ...], Field(min_length=1)]
     column_dictionary: dict[str, FactorColumn]
     evaluation_sha256: Digest | None = None
@@ -74,6 +93,8 @@ class DatasetManifest(Contract):
     def check_partition(self) -> "DatasetManifest":
         if tuple(sorted(set(self.trading_dates))) != self.trading_dates:
             raise ValueError("trading dates must be unique and in order")
+        if len({batch.id for batch in self.source_batches}) != len(self.source_batches):
+            raise ValueError("duplicate source batch IDs")
         if self.id in {DATASET_ID, OFFICIAL_DATASET_ID}:
             raise ValueError("reserved demo dataset ID")
         if (self.partition == "official") == (self.public_sha256 is not None):
@@ -173,8 +194,9 @@ def register_dataset(
         actual = sha256(content).hexdigest() if content is not None else None
         if actual != checksum:
             raise ValueError("artifact checksum differs from manifest")
-    if not quality_report.strip():
-        raise ValueError("quality report is empty")
+    report = QualityReport.model_validate_json(quality_report)
+    if report.dataset_id != manifest.id:
+        raise ValueError("quality report dataset ID differs from the manifest")
     if public is not None:
         package = FactorPackage.model_validate_json(public)
         if package.id != manifest.id or package.columns != manifest.column_dictionary:

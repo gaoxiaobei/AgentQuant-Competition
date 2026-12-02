@@ -294,6 +294,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/official-runs/corrections": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Correct Batch */
+        post: operations["correctOfficialBatch"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/official-runs/{batch_id}": {
         parameters: {
             query?: never;
@@ -339,6 +356,40 @@ export interface paths {
         put?: never;
         /** Retry */
         post: operations["retryOfficialRun"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/report-attachments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Upload Attachment */
+        post: operations["uploadReportAttachment"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/report-attachments/{attachment_id}/download": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Download Attachment */
+        get: operations["downloadReportAttachment"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -491,6 +542,40 @@ export interface paths {
         };
         /** Published Leaderboard */
         get: operations["getLeaderboard"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/competitions/{competition_id}/leaderboards/{leaderboard_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Published Leaderboard Version */
+        get: operations["getPublishedLeaderboardVersion"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/leaderboards/{leaderboard_id}/evidence": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Leaderboard Evidence */
+        get: operations["getLeaderboardEvidence"];
         put?: never;
         post?: never;
         delete?: never;
@@ -960,6 +1045,11 @@ export interface components {
             official_first_date?: string | null;
             /** Official Last Date */
             official_last_date?: string | null;
+            /** Report Deadline */
+            report_deadline?: string | null;
+            /** Report Supplement Deadline */
+            report_supplement_deadline?: string | null;
+            scoring_rules?: components["schemas"]["ScoringRules-Input"] | null;
         };
         /** CompetitionSettings */
         "CompetitionSettings-Output": {
@@ -987,6 +1077,11 @@ export interface components {
             official_first_date?: string | null;
             /** Official Last Date */
             official_last_date?: string | null;
+            /** Report Deadline */
+            report_deadline?: string | null;
+            /** Report Supplement Deadline */
+            report_supplement_deadline?: string | null;
+            scoring_rules?: components["schemas"]["ScoringRules-Output"] | null;
         };
         /** CompetitionState */
         CompetitionState: {
@@ -1016,6 +1111,18 @@ export interface components {
              * @default []
              */
             allowed_actions: string[];
+        };
+        /** CorrectionInput */
+        CorrectionInput: {
+            /** Reason */
+            reason: string;
+            /** Dataset Id */
+            dataset_id: string;
+            /**
+             * Supersedes
+             * Format: uuid
+             */
+            supersedes: string;
         };
         /** CreateRun */
         CreateRun: {
@@ -1166,6 +1273,11 @@ export interface components {
             /** Quant Weight Bps */
             quant_weight_bps?: number | null;
             /**
+             * Scoring Version
+             * @default demo-score-v1
+             */
+            scoring_version: string;
+            /**
              * Seed
              * @default 0
              */
@@ -1281,6 +1393,26 @@ export interface components {
             /** Published At */
             published_at: string | null;
         };
+        /** LeaderboardEvidence */
+        LeaderboardEvidence: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Batch Id
+             * Format: uuid
+             */
+            batch_id: string;
+            /** Fingerprint */
+            fingerprint: string;
+            /** Source Refs */
+            source_refs: string[];
+            scoring_rules: components["schemas"]["ScoringRules-Output"];
+            /** Quant Weight Bps */
+            quant_weight_bps: number;
+        };
         /** Login */
         Login: {
             /** Username */
@@ -1332,6 +1464,10 @@ export interface components {
              * Format: date-time
              */
             created_at: string;
+            /** Supersedes */
+            supersedes?: string | null;
+            /** Reason */
+            reason?: string | null;
             /** Runs */
             runs: components["schemas"]["OfficialRun"][];
         };
@@ -1401,6 +1537,11 @@ export interface components {
             /** Body */
             body: string;
             /**
+             * Attachment Ids
+             * @default []
+             */
+            attachment_ids: string[];
+            /**
              * Id
              * Format: uuid
              */
@@ -1418,12 +1559,31 @@ export interface components {
              */
             created_at: string;
         };
+        /** ReportAttachment */
+        ReportAttachment: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Name */
+            name: string;
+            /** Size Bytes */
+            size_bytes: number;
+            /** Sha256 */
+            sha256: string;
+        };
         /** ReportInput */
         ReportInput: {
             /** Title */
             title: string;
             /** Body */
             body: string;
+            /**
+             * Attachment Ids
+             * @default []
+             */
+            attachment_ids: string[];
         };
         /** RetryInput */
         RetryInput: {
@@ -1649,6 +1809,40 @@ export interface components {
              * @default 1
              */
             cpus: number;
+        };
+        /** ScoringRules */
+        "ScoringRules-Input": {
+            /** Version */
+            version: string;
+            /** Rubric Version */
+            rubric_version: string;
+            /** Return Intercept */
+            return_intercept: number | string;
+            /** Return Multiplier */
+            return_multiplier: number | string;
+            /** Criterion Weights Bps */
+            criterion_weights_bps: {
+                [key: string]: number;
+            };
+            /** Tie Breakers */
+            tie_breakers: ("net_return" | "report_score" | "max_drawdown")[];
+        };
+        /** ScoringRules */
+        "ScoringRules-Output": {
+            /** Version */
+            version: string;
+            /** Rubric Version */
+            rubric_version: string;
+            /** Return Intercept */
+            return_intercept: string;
+            /** Return Multiplier */
+            return_multiplier: string;
+            /** Criterion Weights Bps */
+            criterion_weights_bps: {
+                [key: string]: number;
+            };
+            /** Tie Breakers */
+            tie_breakers: ("net_return" | "report_score" | "max_drawdown")[];
         };
         /** Selection */
         Selection: {
@@ -3101,6 +3295,77 @@ export interface operations {
             };
         };
     };
+    correctOfficialBatch: {
+        parameters: {
+            query?: never;
+            header?: {
+                "X-CSRF-Token"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CorrectionInput"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OfficialBatch"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     getOfficialBatch: {
         parameters: {
             query?: never;
@@ -3263,6 +3528,148 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["OfficialRun"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    uploadReportAttachment: {
+        parameters: {
+            query: {
+                name: string;
+            };
+            header?: {
+                "X-CSRF-Token"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/octet-stream": string;
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReportAttachment"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    downloadReportAttachment: {
+        parameters: {
+            query?: never;
+            header?: {
+                "X-CSRF-Token"?: string | null;
+            };
+            path: {
+                attachment_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/octet-stream": unknown;
                 };
             };
             /** @description Unauthorized */
@@ -3955,6 +4362,143 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Leaderboard"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    getPublishedLeaderboardVersion: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                competition_id: string;
+                leaderboard_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Leaderboard"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    getLeaderboardEvidence: {
+        parameters: {
+            query?: never;
+            header?: {
+                "X-CSRF-Token"?: string | null;
+            };
+            path: {
+                leaderboard_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LeaderboardEvidence"];
                 };
             };
             /** @description Unauthorized */

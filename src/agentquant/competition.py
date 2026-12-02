@@ -2,21 +2,22 @@
 
 from datetime import date, UTC, datetime, time, timedelta, timezone
 from hashlib import sha256
-from sqlite3 import Connection
+from sqlite3 import Connection, Row
 from typing import Annotated, Literal
 from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Request, Response
-from pydantic import AwareDatetime, Field, model_validator
+from pydantic import AwareDatetime, Field, ValidationError, model_validator
 
 from .accounts import Authenticated, require_captain, require_role, require_team
 from .contracts import ArchiveSource, CatalogEntry, EvaluationResult, Run, RunSpec, Submission
-from .datasets import DatasetId, demo_factor_package, load_manifest, published_manifests, read_object
+from .datasets import DatasetId, QualityReport, demo_factor_package, load_manifest, published_manifests, read_object
 from .demo import load_dataset
 from .evaluator import MarketDataError
 from .demo_catalog import CATALOG, DATASET_ID, OFFICIAL_DATASET_ID, RULES_VERSION, dataset_bytes
 from .http import ApiError, Store
 from .jobs import JobStore, enqueue, passed_smoke, read_run
+from .scoring import DEMO_SCORING, ScoringRules
 from .sdk import Contract
 from .strategy_package import ArchiveRuntime, SandboxSettings
 from .trading_rules import Rules
@@ -46,9 +47,12 @@ CREATE TABLE IF NOT EXISTS freeze_missing (
 );
 CREATE TABLE IF NOT EXISTS official_batches (
     id TEXT PRIMARY KEY,
-    competition_id TEXT NOT NULL UNIQUE,
+    competition_id TEXT NOT NULL,
     dataset_sha256 TEXT NOT NULL,
-    created_at TEXT NOT NULL
+    created_at TEXT NOT NULL,
+    dataset_id TEXT NOT NULL,
+    supersedes TEXT UNIQUE REFERENCES official_batches(id),
+    reason TEXT
 );
 CREATE TABLE IF NOT EXISTS official_runs (
     run_id TEXT PRIMARY KEY REFERENCES runs(id),
@@ -78,14 +82,27 @@ class CompetitionSettings(Contract):
     official_dataset_id: DatasetId = OFFICIAL_DATASET_ID
     official_first_date: date | None = None
     official_last_date: date | None = None
+    report_deadline: AwareDatetime | None = None
+    report_supplement_deadline: AwareDatetime | None = None
+    scoring_rules: ScoringRules | None = None
 
     @model_validator(mode="after")
     def validate_dates(self):
         if self.official_ready_at < self.validation_deadline:
             raise ValueError("official_ready_at must be on or after validation_deadline")
+        if self.report_deadline is not None and self.report_deadline < self.validation_deadline:
+            raise ValueError("report deadline must not precede the validation deadline")
+        if self.report_supplement_deadline is not None and (
+            self.report_deadline is None or self.report_supplement_deadline <= self.report_deadline
+        ):
+            raise ValueError("the supplementary deadline must follow the report deadline")
         if self.official_dataset_id != OFFICIAL_DATASET_ID:
             if self.trading_rules is None or self.trading_rules.version == RULES_VERSION:
                 raise ValueError("registered official datasets require versioned trading rules")
+            if self.scoring_rules is None or self.scoring_rules.version == DEMO_SCORING.version:
+                raise ValueError("registered official datasets require versioned scoring rules")
+            if self.report_deadline is None:
+                raise ValueError("registered official datasets require an approved report deadline")
             if self.official_first_date is None or self.official_last_date is None:
                 raise ValueError("registered official datasets require approved trading-date boundaries")
             if not self.validation_deadline.astimezone(TIMEZONE).date() < self.official_first_date <= self.official_last_date:
@@ -120,6 +137,7 @@ class FreezeReceipt(Selection):
     rules_version: str
     trading_rules: Rules | None = None
     quant_weight_bps: int | None = None
+    scoring_version: str = DEMO_SCORING.version
     seed: int = 0
 
 
@@ -140,6 +158,8 @@ class OfficialBatch(Contract):
     dataset_id: str = OFFICIAL_DATASET_ID
     dataset_sha256: str
     created_at: datetime
+    supersedes: UUID | None = None
+    reason: str | None = None
     runs: list[OfficialRun]
 
 
@@ -147,10 +167,33 @@ class RetryInput(Contract):
     reason: Annotated[str, Field(min_length=1, max_length=500)]
 
 
+class CorrectionInput(RetryInput):
+    dataset_id: DatasetId
+    supersedes: UUID
+
+
 def initialize(jobs: JobStore) -> None:
     with jobs.connect() as db:
         db.executescript(SCHEMA)
-    with jobs.transaction() as db:
+    with jobs.connect() as db:
+        db.execute("PRAGMA foreign_keys = OFF")
+        db.execute("BEGIN IMMEDIATE")
+        batch_columns = {row["name"] for row in db.execute("PRAGMA table_info(official_batches)")}
+        if "supersedes" not in batch_columns:
+            table = SCHEMA.partition("CREATE TABLE IF NOT EXISTS official_batches")[2].partition(";")[0]
+            db.execute("CREATE TABLE replacement_batches" + table)
+            db.execute(
+                """INSERT INTO replacement_batches (id, competition_id, dataset_sha256, created_at, dataset_id)
+                   SELECT id, competition_id, dataset_sha256, created_at, ? FROM official_batches""",
+                (OFFICIAL_DATASET_ID,),
+            )
+            db.execute("DROP TABLE official_batches")
+            db.execute("ALTER TABLE replacement_batches RENAME TO official_batches")
+            if db.execute("PRAGMA foreign_key_check").fetchone():
+                raise RuntimeError("official batch migration would invalidate references")
+        db.execute(
+            "CREATE UNIQUE INDEX IF NOT EXISTS first_official_batch ON official_batches(competition_id) WHERE supersedes IS NULL",
+        )
         columns = {row["name"] for row in db.execute("PRAGMA table_info(final_selections)")}
         if "archive_runtime" not in columns:
             db.execute("ALTER TABLE final_selections ADD COLUMN archive_runtime TEXT")
@@ -191,6 +234,25 @@ def check_validation(db: Connection, team_id: str, now: datetime, *, quota: bool
             raise ApiError(429, "VALIDATION_LIMIT", "本队今日的验证额度已用完")
 
 
+def latest_batch(db: Connection) -> Row | None:
+    return db.execute(
+        "SELECT * FROM official_batches WHERE competition_id = ? ORDER BY rowid DESC LIMIT 1",
+        (COMPETITION_ID,),
+    ).fetchone()
+
+
+def batch_published(db: Connection, batch_id: str | None = None) -> bool:
+    if batch_id is None:
+        latest = latest_batch(db)
+        if latest is None:
+            return False
+        batch_id = latest["id"]
+    return db.execute(
+        """SELECT 1 FROM leaderboards WHERE published_at IS NOT NULL
+           AND json_extract(snapshot, '$.batch_id') = ?""", (batch_id,),
+    ).fetchone() is not None
+
+
 def competition_state(db: Connection, now: datetime) -> CompetitionState:
     settings, frozen = read_settings(db)
     if settings is None:
@@ -201,7 +263,7 @@ def competition_state(db: Connection, now: datetime) -> CompetitionState:
         phase = "awaiting_freeze"
     elif now < settings.official_ready_at:
         phase = "frozen"
-    elif db.execute("SELECT 1 FROM leaderboards WHERE published_at IS NOT NULL").fetchone():
+    elif batch_published(db):
         phase = "published"
     elif db.execute("SELECT 1 FROM official_batches").fetchone():
         phase = "evaluating"
@@ -303,7 +365,7 @@ def ready_archive(
         archive = ArchiveRuntime(
             upload_id=str(submission.source.upload_id), artifact_sha256=submission.artifact_sha256, sandbox=sandbox,
         )
-        if passed_smoke(db, submission.id, team_id, archive):
+        if passed_smoke(db, submission.id, team_id, archive, validation_rules(db)):
             return archive
     raise ApiError(409, "STRATEGY_SMOKE_TEST_REQUIRED", "策略包尚未通过当前运行环境的沙箱试运行")
 
@@ -378,6 +440,7 @@ def freeze(competition_id: str, current: Authenticated, request: Request, jobs: 
                 frozen_at=now, baseline_id=baseline, archive=archive,
                 rules_version=settings.trading_rules.version if settings.trading_rules else RULES_VERSION,
                 trading_rules=settings.trading_rules, quant_weight_bps=settings.quant_weight_bps,
+                scoring_version=settings.scoring_rules.version if settings.scoring_rules else DEMO_SCORING.version,
             )
             db.execute("INSERT INTO freeze_records VALUES (?, ?)", (row["team_id"], receipt.model_dump_json()))
         db.execute("INSERT INTO freeze_missing SELECT id FROM teams WHERE id NOT IN (SELECT team_id FROM freeze_records)")
@@ -404,57 +467,96 @@ def batch_response(db: Connection, batch) -> OfficialBatch:
         (batch["id"],),
     ).fetchall()
     return OfficialBatch(
-        id=batch["id"], dataset_sha256=batch["dataset_sha256"], created_at=batch["created_at"],
+        id=batch["id"], dataset_id=batch["dataset_id"], dataset_sha256=batch["dataset_sha256"],
+        created_at=batch["created_at"], supersedes=batch["supersedes"], reason=batch["reason"],
         runs=[OfficialRun(team_id=row["team_id"], attempt=row["attempt"], run=read_run(row)) for row in rows],
     )
+
+
+def verified_official_hash(dataset_id: str, settings: CompetitionSettings) -> str:
+    try:
+        if dataset_id == OFFICIAL_DATASET_ID:
+            checksum = sha256(dataset_bytes(dataset_id)).hexdigest()
+        else:
+            manifest = load_manifest(dataset_id)
+            if (manifest is None or manifest.partition != "official" or not manifest.evaluation_sha256
+                    or manifest.trading_dates[0] != settings.official_first_date
+                    or manifest.trading_dates[-1] != settings.official_last_date):
+                raise MarketDataError("official manifest does not match the approved schedule")
+            report = QualityReport.model_validate_json(read_object(manifest.quality_report_sha256))
+            if report.dataset_id != dataset_id:
+                raise MarketDataError("quality report does not match the official version")
+            checksum = manifest.evaluation_sha256
+        load_dataset(dataset_id, checksum)
+        return checksum
+    except (MarketDataError, ValidationError) as error:
+        raise ApiError(409, "OFFICIAL_DATA_NOT_READY", "正式快照或质量报告未通过核验") from error
+
+
+def start_official_batch(
+    db: Connection, settings: CompetitionSettings, dataset_id: str, now: datetime, organizer: UUID,
+    correction: CorrectionInput | None = None,
+) -> OfficialBatch:
+    receipts = db.execute("SELECT receipt FROM freeze_records ORDER BY team_id").fetchall()
+    if not receipts:
+        raise ApiError(409, "NO_FROZEN_ENTRIES", "没有已冻结的参赛提交")
+    dataset_hash = verified_official_hash(dataset_id, settings)
+    batch_id = str(uuid4())
+    batch = db.execute(
+        """INSERT INTO official_batches (id, competition_id, dataset_sha256, created_at, dataset_id, supersedes, reason)
+           VALUES (?, ?, ?, ?, ?, ?, ?) RETURNING *""",
+        (batch_id, COMPETITION_ID, dataset_hash, now.isoformat(), dataset_id,
+         str(correction.supersedes) if correction else None, correction.reason if correction else None),
+    ).fetchone()
+    for row in receipts:
+        receipt = FreezeReceipt.model_validate_json(row["receipt"])
+        spec = RunSpec(
+            run_id=uuid4(), submission_id=receipt.submission_id, baseline_id=receipt.baseline_id, archive=receipt.archive,
+            dataset_id=dataset_id, dataset_sha256=dataset_hash, rules_version=receipt.rules_version,
+            trading_rules=receipt.trading_rules, seed=receipt.seed, kind="official",
+        )
+        run = enqueue(db, spec, str(receipt.team_id), str(uuid4()), now)
+        db.execute("INSERT INTO official_runs VALUES (?, ?, ?, 1)", (str(run.id), batch_id, str(receipt.team_id)))
+    if correction:
+        audit(db, organizer, "correct_official_data", batch_id, now, correction.model_dump_json())
+    else:
+        audit(db, organizer, "start_official_batch", batch_id, now, dataset_hash)
+    return batch_response(db, batch)
 
 
 @router.post("/admin/official-runs", status_code=202, operation_id="createOfficialBatch")
 def create_batch(current: Authenticated, request: Request, jobs: Store) -> OfficialBatch:
     organizer = require_role(current, "organizer")
     with jobs.transaction() as db:
-        previous = db.execute("SELECT * FROM official_batches WHERE competition_id = ?", (COMPETITION_ID,)).fetchone()
+        previous = db.execute(
+            "SELECT * FROM official_batches WHERE competition_id = ? AND supersedes IS NULL", (COMPETITION_ID,),
+        ).fetchone()
         if previous:
             return batch_response(db, previous)
         settings, frozen = read_settings(db)
         now = request.app.state.clock()
         if not frozen or settings is None or now < settings.official_ready_at:
             raise ApiError(409, "OFFICIAL_NOT_READY", "封榜和正式数据窗口完成后才能创建正式批次")
-        receipts = db.execute("SELECT receipt FROM freeze_records ORDER BY team_id").fetchall()
-        if not receipts:
-            raise ApiError(409, "NO_FROZEN_ENTRIES", "没有已冻结的参赛提交")
-        dataset_id = settings.official_dataset_id
-        try:
-            if dataset_id == OFFICIAL_DATASET_ID:
-                dataset_hash = sha256(dataset_bytes(dataset_id)).hexdigest()
-            else:
-                manifest = load_manifest(dataset_id)
-                if (manifest is None or manifest.partition != "official" or not manifest.evaluation_sha256
-                        or manifest.trading_dates[0] != settings.official_first_date
-                        or manifest.trading_dates[-1] != settings.official_last_date):
-                    raise MarketDataError("official manifest does not match the approved schedule")
-                read_object(manifest.quality_report_sha256)
-                dataset_hash = manifest.evaluation_sha256
-            load_dataset(dataset_id, dataset_hash)
-        except MarketDataError as error:
-            raise ApiError(409, "OFFICIAL_DATA_NOT_READY", "正式快照或质量报告未通过核验") from error
-        batch_id = str(uuid4())
-        batch = db.execute(
-            "INSERT INTO official_batches VALUES (?, ?, ?, ?) RETURNING *",
-            (batch_id, COMPETITION_ID, dataset_hash, now.isoformat()),
+        return start_official_batch(db, settings, settings.official_dataset_id, now, organizer.id)
+
+
+@router.post("/admin/official-runs/corrections", status_code=202, operation_id="correctOfficialBatch")
+def correct_batch(data: CorrectionInput, current: Authenticated, request: Request, jobs: Store) -> OfficialBatch:
+    organizer = require_role(current, "organizer")
+    with jobs.transaction() as db:
+        existing = db.execute(
+            "SELECT * FROM official_batches WHERE supersedes = ?", (str(data.supersedes),),
         ).fetchone()
-        for row in receipts:
-            receipt = FreezeReceipt.model_validate_json(row["receipt"])
-            spec = RunSpec(
-                run_id=uuid4(), submission_id=receipt.submission_id, baseline_id=receipt.baseline_id, archive=receipt.archive,
-                dataset_id=dataset_id, dataset_sha256=dataset_hash, rules_version=receipt.rules_version,
-                trading_rules=receipt.trading_rules,
-                seed=receipt.seed, kind="official",
-            )
-            run = enqueue(db, spec, str(receipt.team_id), str(uuid4()), now)
-            db.execute("INSERT INTO official_runs VALUES (?, ?, ?, 1)", (str(run.id), batch_id, str(receipt.team_id)))
-        audit(db, organizer.id, "start_official_batch", batch_id, now, dataset_hash)
-        return batch_response(db, batch)
+        if existing and existing["dataset_id"] == data.dataset_id and existing["reason"] == data.reason:
+            return batch_response(db, existing)
+        previous = latest_batch(db)
+        if previous is None or previous["id"] != str(data.supersedes):
+            raise ApiError(409, "OFFICIAL_BATCH_STALE", "请基于当前正式批次发起更正")
+        settings, _ = read_settings(db)
+        if (settings is None or previous["dataset_id"] == data.dataset_id
+                or data.dataset_id in {DATASET_ID, OFFICIAL_DATASET_ID}):
+            raise ApiError(409, "CORRECTION_DATASET_REQUIRED", "更正需要新的正式数据版本")
+        return start_official_batch(db, settings, data.dataset_id, request.app.state.clock(), organizer.id, data)
 
 
 @router.get("/admin/official-runs/{batch_id}", operation_id="getOfficialBatch")
@@ -502,7 +604,7 @@ def retry(run_id: UUID, data: RetryInput, current: Authenticated, request: Reque
             return OfficialRun(team_id=previous["team_id"], attempt=attempt, run=read_run(existing))
         if previous["status"] != "FAILED":
             raise ApiError(409, "RETRY_NOT_ALLOWED", "仅失败的正式任务可重跑")
-        if db.execute("SELECT 1 FROM leaderboards WHERE published_at IS NOT NULL").fetchone():
+        if batch_published(db, previous["batch_id"]):
             raise ApiError(409, "LEADERBOARD_LOCKED", "榜单已发布，正式评测已锁定")
         spec = RunSpec.model_validate_json(previous["spec"]).model_copy(update={"run_id": uuid4()})
         now = request.app.state.clock()

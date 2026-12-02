@@ -46,7 +46,15 @@ def test_review_access_and_versioned_publication(tmp_path, sign_in) -> None:
         assert admin.post(f"{ADMIN}/leaderboards").json()["code"] == "OFFICIAL_RUNS_INCOMPLETE"
         assert run_once(app.state.jobs)
         assert admin.post(f"{ADMIN}/leaderboards").json()["code"] == "REPORTS_INCOMPLETE"
-        first = team.post(REPORTS, json={"title": "报告", "body": "第一版"}).raise_for_status().json()
+        attachment = team.post(
+            "/api/v1/report-attachments?name=experiment.txt", content=b"reproducible evidence",
+            headers={"Content-Type": "application/octet-stream"},
+        ).raise_for_status().json()
+        download = f"/api/v1/report-attachments/{attachment['id']}/download"
+        assert outsider.get(download).status_code == 404
+        first = team.post(REPORTS, json={
+            "title": "报告", "body": "第一版", "attachment_ids": [attachment["id"]],
+        }).raise_for_status().json()
         assert outsider.get(REPORTS).json() == []
         assert admin.post(f"{ADMIN}/leaderboards").json()["code"] == "REVIEWS_INCOMPLETE"
 
@@ -57,6 +65,8 @@ def test_review_access_and_versioned_publication(tmp_path, sign_in) -> None:
 
         assignment = assign(first)
         assert assign(first)["id"] == assignment["id"]
+        assert reviewer.get(download).raise_for_status().content == b"reproducible evidence"
+        assert other_reviewer.get(download).status_code == 404
         assert other_reviewer.get("/api/v1/reviews/assignments").json() == []
         assert reviewer.get("/api/v1/reviews/assignments").json()[0]["report"]["id"] == first["id"]
         review_url = f"/api/v1/reviews/{assignment['id']}"
@@ -91,6 +101,9 @@ def test_review_access_and_versioned_publication(tmp_path, sign_in) -> None:
         assert outsider.get(CONTEST).json()["phase"] == "published"
         assert team.post(REPORTS, json={"title": "新报告", "body": "已锁定"}).status_code == 409
         assert len(board["entries"]) == 1
+        evidence = admin.get(f"{ADMIN}/leaderboards/{board['id']}/evidence").raise_for_status().json()
+        assert second["id"] in evidence["source_refs"]
+        assert evidence["scoring_rules"]["version"] == "demo-score-v1"
         result = board["entries"][0]
         assert result["rank"] == 1
         assert Decimal(result["quant_score"]) == Decimal("50")

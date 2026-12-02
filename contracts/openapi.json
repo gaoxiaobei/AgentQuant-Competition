@@ -1800,6 +1800,110 @@
         }
       }
     },
+    "/api/v1/admin/official-runs/corrections": {
+      "post": {
+        "tags": [
+          "competition"
+        ],
+        "summary": "Correct Batch",
+        "operationId": "correctOfficialBatch",
+        "security": [
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "X-CSRF-Token",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Csrf-Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CorrectionInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OfficialBatch"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/admin/official-runs/{batch_id}": {
       "get": {
         "tags": [
@@ -2067,6 +2171,222 @@
                   "$ref": "#/components/schemas/OfficialRun"
                 }
               }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/report-attachments": {
+      "post": {
+        "tags": [
+          "reviews and leaderboard"
+        ],
+        "summary": "Upload Attachment",
+        "operationId": "uploadReportAttachment",
+        "security": [
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "name",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 120,
+              "title": "Name"
+            }
+          },
+          {
+            "name": "X-CSRF-Token",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Csrf-Token"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReportAttachment"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/octet-stream": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/report-attachments/{attachment_id}/download": {
+      "get": {
+        "tags": [
+          "reviews and leaderboard"
+        ],
+        "summary": "Download Attachment",
+        "operationId": "downloadReportAttachment",
+        "security": [
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "attachment_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Attachment Id"
+            }
+          },
+          {
+            "name": "X-CSRF-Token",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Csrf-Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/octet-stream": {}
             }
           },
           "401": {
@@ -3073,6 +3393,202 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Leaderboard"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/competitions/{competition_id}/leaderboards/{leaderboard_id}": {
+      "get": {
+        "tags": [
+          "reviews and leaderboard"
+        ],
+        "summary": "Published Leaderboard Version",
+        "operationId": "getPublishedLeaderboardVersion",
+        "parameters": [
+          {
+            "name": "competition_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Competition Id"
+            }
+          },
+          {
+            "name": "leaderboard_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Leaderboard Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Leaderboard"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/leaderboards/{leaderboard_id}/evidence": {
+      "get": {
+        "tags": [
+          "reviews and leaderboard"
+        ],
+        "summary": "Leaderboard Evidence",
+        "operationId": "getLeaderboardEvidence",
+        "security": [
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "leaderboard_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Leaderboard Id"
+            }
+          },
+          {
+            "name": "X-CSRF-Token",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Csrf-Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LeaderboardEvidence"
                 }
               }
             }
@@ -5481,6 +5997,40 @@
               }
             ],
             "title": "Official Last Date"
+          },
+          "report_deadline": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Report Deadline"
+          },
+          "report_supplement_deadline": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Report Supplement Deadline"
+          },
+          "scoring_rules": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ScoringRules-Input"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "additionalProperties": false,
@@ -5556,6 +6106,40 @@
               }
             ],
             "title": "Official Last Date"
+          },
+          "report_deadline": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Report Deadline"
+          },
+          "report_supplement_deadline": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Report Supplement Deadline"
+          },
+          "scoring_rules": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ScoringRules-Output"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "additionalProperties": false,
@@ -5625,6 +6209,34 @@
           "settings"
         ],
         "title": "CompetitionState"
+      },
+      "CorrectionInput": {
+        "properties": {
+          "reason": {
+            "type": "string",
+            "maxLength": 500,
+            "minLength": 1,
+            "title": "Reason"
+          },
+          "dataset_id": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$",
+            "title": "Dataset Id"
+          },
+          "supersedes": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Supersedes"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "reason",
+          "dataset_id",
+          "supersedes"
+        ],
+        "title": "CorrectionInput"
       },
       "CreateRun": {
         "properties": {
@@ -5984,6 +6596,11 @@
             ],
             "title": "Quant Weight Bps"
           },
+          "scoring_version": {
+            "type": "string",
+            "title": "Scoring Version",
+            "default": "demo-score-v1"
+          },
           "seed": {
             "type": "integer",
             "title": "Seed",
@@ -6230,6 +6847,49 @@
         ],
         "title": "Leaderboard"
       },
+      "LeaderboardEvidence": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "batch_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Batch Id"
+          },
+          "fingerprint": {
+            "type": "string",
+            "title": "Fingerprint"
+          },
+          "source_refs": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Source Refs"
+          },
+          "scoring_rules": {
+            "$ref": "#/components/schemas/ScoringRules-Output"
+          },
+          "quant_weight_bps": {
+            "type": "integer",
+            "title": "Quant Weight Bps"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id",
+          "batch_id",
+          "fingerprint",
+          "source_refs",
+          "scoring_rules",
+          "quant_weight_bps"
+        ],
+        "title": "LeaderboardEvidence"
+      },
       "Login": {
         "properties": {
           "username": {
@@ -6331,6 +6991,29 @@
             "type": "string",
             "format": "date-time",
             "title": "Created At"
+          },
+          "supersedes": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Supersedes"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
           },
           "runs": {
             "items": {
@@ -6512,6 +7195,16 @@
             "minLength": 1,
             "title": "Body"
           },
+          "attachment_ids": {
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "type": "array",
+            "maxItems": 10,
+            "title": "Attachment Ids",
+            "default": []
+          },
           "id": {
             "type": "string",
             "format": "uuid",
@@ -6544,6 +7237,36 @@
         ],
         "title": "Report"
       },
+      "ReportAttachment": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "size_bytes": {
+            "type": "integer",
+            "title": "Size Bytes"
+          },
+          "sha256": {
+            "type": "string",
+            "title": "Sha256"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "size_bytes",
+          "sha256"
+        ],
+        "title": "ReportAttachment"
+      },
       "ReportInput": {
         "properties": {
           "title": {
@@ -6557,6 +7280,16 @@
             "maxLength": 50000,
             "minLength": 1,
             "title": "Body"
+          },
+          "attachment_ids": {
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "type": "array",
+            "maxItems": 10,
+            "title": "Attachment Ids",
+            "default": []
           }
         },
         "additionalProperties": false,
@@ -7121,6 +7854,153 @@
           "image"
         ],
         "title": "SandboxSettings"
+      },
+      "ScoringRules-Input": {
+        "properties": {
+          "version": {
+            "type": "string",
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Version"
+          },
+          "rubric_version": {
+            "type": "string",
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Rubric Version"
+          },
+          "return_intercept": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 100.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "Return Intercept"
+          },
+          "return_multiplier": {
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": 0.0
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "Return Multiplier"
+          },
+          "criterion_weights_bps": {
+            "additionalProperties": {
+              "type": "integer",
+              "maximum": 10000.0,
+              "minimum": 0.0
+            },
+            "propertyNames": {
+              "enum": [
+                "research",
+                "feedback",
+                "effectiveness",
+                "innovation",
+                "reproducibility"
+              ]
+            },
+            "type": "object",
+            "title": "Criterion Weights Bps"
+          },
+          "tie_breakers": {
+            "items": {
+              "type": "string",
+              "enum": [
+                "net_return",
+                "report_score",
+                "max_drawdown"
+              ]
+            },
+            "type": "array",
+            "title": "Tie Breakers"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "version",
+          "rubric_version",
+          "return_intercept",
+          "return_multiplier",
+          "criterion_weights_bps",
+          "tie_breakers"
+        ],
+        "title": "ScoringRules"
+      },
+      "ScoringRules-Output": {
+        "properties": {
+          "version": {
+            "type": "string",
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Version"
+          },
+          "rubric_version": {
+            "type": "string",
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Rubric Version"
+          },
+          "return_intercept": {
+            "type": "string",
+            "title": "Return Intercept"
+          },
+          "return_multiplier": {
+            "type": "string",
+            "title": "Return Multiplier"
+          },
+          "criterion_weights_bps": {
+            "additionalProperties": {
+              "type": "integer",
+              "maximum": 10000.0,
+              "minimum": 0.0
+            },
+            "propertyNames": {
+              "enum": [
+                "research",
+                "feedback",
+                "effectiveness",
+                "innovation",
+                "reproducibility"
+              ]
+            },
+            "type": "object",
+            "title": "Criterion Weights Bps"
+          },
+          "tie_breakers": {
+            "items": {
+              "type": "string",
+              "enum": [
+                "net_return",
+                "report_score",
+                "max_drawdown"
+              ]
+            },
+            "type": "array",
+            "title": "Tie Breakers"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "version",
+          "rubric_version",
+          "return_intercept",
+          "return_multiplier",
+          "criterion_weights_bps",
+          "tie_breakers"
+        ],
+        "title": "ScoringRules"
       },
       "Selection": {
         "properties": {

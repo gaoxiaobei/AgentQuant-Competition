@@ -183,6 +183,7 @@ class JobStore:
             if row is None:
                 return None
             submission = Submission.model_validate_json(row["record"])
+            rules = resolve_rules(db) if resolve_rules is not None else None
             archive = None
             baseline = None
             if isinstance(submission.source, ArchiveSource):
@@ -204,7 +205,7 @@ class JobStore:
                             read_manifest(package)
                     except (ValueError, KeyError, zipfile.BadZipFile):
                         raise ArchiveExecutionUnavailable from None
-                elif not passed_smoke(db, submission.id, team_id, archive):
+                elif not passed_smoke(db, submission.id, team_id, archive, rules):
                     raise ArchiveExecutionUnavailable
             elif smoke:
                 raise ArchiveExecutionUnavailable
@@ -213,7 +214,6 @@ class JobStore:
             now = self.clock()
             if authorize is not None:
                 authorize(db, now)
-            rules = resolve_rules(db) if resolve_rules is not None else None
             spec = RunSpec(
                 run_id=uuid4(), submission_id=submission.id, dataset_id=data.dataset_id,
                 baseline_id=baseline, rules_version=rules.version if rules else rules_version,
@@ -347,13 +347,19 @@ class JobStore:
             return True
 
 
-def passed_smoke(db: sqlite3.Connection, submission_id: UUID, team_id: str, archive: ArchiveRuntime) -> bool:
+def passed_smoke(
+    db: sqlite3.Connection, submission_id: UUID, team_id: str, archive: ArchiveRuntime, rules: Rules | None,
+) -> bool:
     rows = db.execute(
         """SELECT spec FROM runs WHERE team_id = ? AND submission_id = ? AND status = 'SUCCEEDED'
            AND json_extract(spec, '$.kind') = 'smoke' ORDER BY created_at DESC""",
         (team_id, str(submission_id)),
     )
-    return any(RunSpec.model_validate_json(row["spec"]).archive == archive for row in rows)
+    for row in rows:
+        spec = RunSpec.model_validate_json(row["spec"])
+        if spec.archive == archive and spec.trading_rules == rules:
+            return True
+    return False
 
 
 def enqueue(db: sqlite3.Connection, spec: RunSpec, team_id: str, key: str, now: datetime) -> Run:

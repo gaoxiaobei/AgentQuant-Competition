@@ -45,7 +45,11 @@
 3. 带 `Idempotency-Key` 调用 `POST /api/v1/uploads/{id}/complete` 做结构检查。同队同键同上传可重试。ZIP 须在根目录提供 `strategy.py`，压缩大小最多 2 MiB，解压大小最多 16 MiB，最多 128 个条目。
 4. 在 `POST /api/v1/submissions` 中用 `source: {"kind":"archive","upload_id":"…"}` 创建不可覆盖的提交。响应包含队内版本号和服务端核验过的校验值。只有本队可以查询上传或下载已校验文件。
 
-ZIP 目前可上传、校验和存档。沙箱试运行接入前，ZIP 提交发起验证或选择最终版本会返回 `STRATEGY_SMOKE_TEST_REQUIRED`。内置策略可走完整的验证和正式评测流程。
+配置沙箱后，参赛策略包应包含根目录的 `manifest.json`，例如 `{"sdk_version":"1","entrypoint":"strategy.py","model_files":[]}`。入口提供模块函数 `initialize(context)` 和 `on_day(snapshot)`。旧格式 ZIP 仍可查询和存档。缺少清单的包不能开始冒烟测试。
+
+从仓库根目录运行 `docker build -f deploy/strategy.Dockerfile -t agentquant-strategy .`。读取本地镜像 ID，将其写入 API 环境变量 `AGENTQUANT_SANDBOX_SETTINGS` 的 JSON `image` 字段，例如 `{"image":"sha256:<镜像 ID>"}`。部署时由运维配置并验收资源限额、受信镜像和 Docker 服务。Worker 仅使用任务中锁定的本地镜像。API 无需访问 Docker 套接字。
+
+用 `POST /api/v1/submissions/{submission_id}/smoke-tests` 并带幂等键发起试运行，用 `GET /api/v1/smoke-tests/{run_id}` 查询。冒烟通过后，同一提交、策略摘要和沙箱配置才能发起验证或被选择为最终版本。冻结回执保留归档摘要、SDK 和运行设置。可使用 `AGENTQUANT_TEST_IMAGE` 为本地镜像 ID 的配置运行 Docker 集成测试。
 
 ### 赛事日程和正式评测
 
@@ -89,7 +93,7 @@ npm --prefix apps/web run generate:api
 
 类型定义见 [contracts.py](../src/agentquant/contracts.py)、[sdk.py](../src/agentquant/sdk.py) 和 [evaluator.py](../src/agentquant/evaluator.py)。接口有变化时，提交模型、OpenAPI 快照、生成类型和受影响的测试。
 
-联调使用本地 SQLite 和人工数据，Worker 运行服务端内置策略。
+联调使用本地 SQLite 和人工数据。Worker 可运行服务端内置策略，以及配置沙箱后通过冒烟检查的队伍归档。验证任务支持从 `/runs/{run_id}/attempts` 查询尝试和进度，从 `/result/download` 下载结构化账本，从 `/order-shortfalls` 查询未成交原因。
 
 ## 数据接入交接
 

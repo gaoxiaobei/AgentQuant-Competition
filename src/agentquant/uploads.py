@@ -21,6 +21,7 @@ from .contracts import ErrorResponse
 from .http import ApiError, IdempotencyKey, Store
 from .jobs import JobStore
 from .sdk import Contract
+from .strategy_package import MANIFEST, read_manifest
 
 MAX_ARCHIVE_BYTES = 2 * 1024**2
 MAX_EXPANDED_BYTES = 16 * 1024**2
@@ -170,10 +171,15 @@ def validate_archive(content: bytes) -> None:
                     files.add(path)
             if any(files.intersection(path.parents) for path in paths):
                 raise ValueError("archive path conflicts with a file")
-            if ENTRYPOINT not in {item.filename for item in members if not item.is_dir()} or archive.testzip():
-                raise ValueError("missing entrypoint or invalid CRC")
+            names = {item.filename for item in members if not item.is_dir()}
+            if MANIFEST in names:
+                read_manifest(archive)
+            elif ENTRYPOINT not in names:
+                raise ValueError("missing strategy entrypoint")
+            if archive.testzip():
+                raise ValueError("invalid archive CRC")
     except (ValueError, OSError, EOFError, RuntimeError, zipfile.BadZipFile, zlib.error):
-        raise ApiError(400, "ARCHIVE_INVALID", "策略 ZIP 损坏、缺少 strategy.py 或含不支持的文件") from None
+        raise ApiError(400, "ARCHIVE_INVALID", "策略 ZIP 损坏、入口清单无效或含不支持的文件") from None
 
 
 @router.post("/uploads/{upload_id}/complete", operation_id="completeUpload",

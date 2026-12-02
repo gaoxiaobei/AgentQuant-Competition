@@ -8,8 +8,9 @@ from time import sleep
 
 from . import demo
 from .contracts import RunError
-from .evaluator import MarketDataError, StrategyDecisionError
+from .evaluator import MarketDataError, StrategyDecisionError, evaluate
 from .jobs import JobStore, local_database
+from .sandbox import StrategyProcessError, StrategyTimeout, open_strategy
 
 logger = logging.getLogger(__name__)
 
@@ -43,10 +44,22 @@ def run_once(jobs: JobStore) -> bool:
     heartbeat.start()
     retry = False
     try:
-        outcome = demo.run(claim.spec, on_progress=progress)
+        spec = claim.spec
+        if spec.archive is None:
+            outcome = demo.run(spec, on_progress=progress)
+        else:
+            if spec.rules_version != demo.RULES.version:
+                raise ValueError("unknown rules version")
+            dataset = demo.load_dataset(spec.dataset_id, spec.dataset_sha256)
+            with open_strategy(jobs.archive_bytes(spec), spec.archive) as strategy:
+                outcome = evaluate(dataset, strategy, demo.RULES, spec.seed, on_progress=progress)
     except LeaseLost:
         logger.warning("Run %s lost its lease", claim.spec.run_id)
         return True
+    except StrategyTimeout:
+        outcome = RunError(code="STRATEGY_TIMEOUT", message="策略执行超时")
+    except StrategyProcessError:
+        outcome = RunError(code="STRATEGY_CRASHED", message="策略进程异常退出")
     except MarketDataError:
         logger.exception("Data validation failed for run %s", claim.spec.run_id)
         outcome = RunError(code="DATA_FAILED", message="评测数据未通过校验")

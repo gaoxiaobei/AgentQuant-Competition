@@ -1,7 +1,9 @@
 """SQLite persistence for submissions and the shared API/Worker queue."""
 
+import io
 import os
 import sqlite3
+import zipfile
 from collections.abc import Callable
 from contextlib import closing, contextmanager
 from dataclasses import dataclass
@@ -11,6 +13,7 @@ from time import time
 from uuid import UUID, uuid4
 
 from .contracts import ArchiveSource, CreateRun, CreateSubmission, EvaluationResult, Run, RunAttempt, RunError, RunSpec, Submission
+from .strategy_package import ArchiveRuntime, SandboxSettings, read_manifest
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS submissions (
@@ -147,16 +150,27 @@ class JobStore:
             ).fetchall()
         return [Submission.model_validate_json(row["record"]) for row in rows]
 
+    def get_submission(self, submission_id: UUID, team_id: str) -> Submission | None:
+        with self.connect() as db:
+            row = db.execute(
+                "SELECT record FROM submissions WHERE id = ? AND team_id = ?",
+                (str(submission_id), team_id),
+            ).fetchone()
+        return Submission.model_validate_json(row["record"]) if row else None
+
     def create_run(
         self, data: CreateRun, key: str, rules_version: str, team_id: str = "", *,
         authorize: Callable[[sqlite3.Connection, datetime], None] | None = None,
+        sandbox: SandboxSettings | None = None, smoke: bool = False,
     ) -> Run | None:
         with self.transaction() as db:
             previous = db.execute(
                 "SELECT * FROM runs WHERE team_id = ? AND idempotency_key = ?", (team_id, key),
             ).fetchone()
             if previous:
-                if CreateRun.model_validate_json(previous["request"]) != data:
+                expected_kind = "smoke" if smoke else "validation"
+                if (CreateRun.model_validate_json(previous["request"]) != data
+                        or read_run(previous).kind != expected_kind):
                     raise IdempotencyConflict
                 return read_run(previous)
             row = db.execute(
@@ -166,27 +180,69 @@ class JobStore:
             if row is None:
                 return None
             submission = Submission.model_validate_json(row["record"])
+            archive = None
+            baseline = None
             if isinstance(submission.source, ArchiveSource):
+                if sandbox is None or submission.artifact_sha256 is None:
+                    raise ArchiveExecutionUnavailable
+                archive = ArchiveRuntime(
+                    upload_id=str(submission.source.upload_id), artifact_sha256=submission.artifact_sha256,
+                    sandbox=sandbox,
+                )
+                if smoke:
+                    upload = db.execute(
+                        "SELECT content FROM uploads WHERE id = ? AND team_id = ? AND completed_at IS NOT NULL",
+                        (archive.upload_id, team_id),
+                    ).fetchone()
+                    try:
+                        if upload is None:
+                            raise ValueError("missing upload")
+                        with zipfile.ZipFile(io.BytesIO(upload["content"])) as package:
+                            read_manifest(package)
+                    except (ValueError, KeyError, zipfile.BadZipFile):
+                        raise ArchiveExecutionUnavailable from None
+                elif not passed_smoke(db, submission.id, team_id, archive):
+                    raise ArchiveExecutionUnavailable
+            elif smoke:
                 raise ArchiveExecutionUnavailable
+            else:
+                baseline = submission.source.baseline_id
             now = self.clock()
             if authorize is not None:
                 authorize(db, now)
             spec = RunSpec(
                 run_id=uuid4(), submission_id=submission.id, dataset_id=data.dataset_id,
-                baseline_id=submission.source.baseline_id, rules_version=rules_version,
+                baseline_id=baseline, rules_version=rules_version,
+                archive=archive, kind="smoke" if smoke else "validation",
             )
             return enqueue(db, spec, team_id, key, now)
 
-    def get_run(self, run_id: UUID, team_id: str = "") -> tuple[Run, EvaluationResult | None] | None:
+    def get_run(
+        self, run_id: UUID, team_id: str = "", *, kind: str = "validation",
+    ) -> tuple[Run, EvaluationResult | None] | None:
         with self.connect() as db:
             row = db.execute("SELECT * FROM runs WHERE id = ? AND team_id = ?", (str(run_id), team_id)).fetchone()
         if row is None:
             return None
         run = read_run(row)
-        if run.kind != "validation":
+        if run.kind != kind:
             return None
         result = EvaluationResult.model_validate_json(row["result"]) if row["result"] else None
         return run, result
+
+    def archive_bytes(self, spec: RunSpec) -> bytes:
+        archive = spec.archive
+        if archive is None:
+            raise ArchiveUnavailable
+        with self.connect() as db:
+            row = db.execute(
+                """SELECT u.content FROM uploads u JOIN runs r ON r.team_id = u.team_id
+                   WHERE r.id = ? AND u.id = ? AND u.expected_sha256 = ? AND u.completed_at IS NOT NULL""",
+                (str(spec.run_id), archive.upload_id, archive.artifact_sha256),
+            ).fetchone()
+        if row is None or row["content"] is None:
+            raise ArchiveUnavailable
+        return row["content"]
 
     def claim(self, lease_seconds: float = 120) -> Claim | None:
         token = str(uuid4())
@@ -284,6 +340,15 @@ class JobStore:
                 (attempt_status, now, None if result else payload, str(claim.spec.run_id), run["attempts"]),
             )
             return True
+
+
+def passed_smoke(db: sqlite3.Connection, submission_id: UUID, team_id: str, archive: ArchiveRuntime) -> bool:
+    rows = db.execute(
+        """SELECT spec FROM runs WHERE team_id = ? AND submission_id = ? AND status = 'SUCCEEDED'
+           AND json_extract(spec, '$.kind') = 'smoke' ORDER BY created_at DESC""",
+        (team_id, str(submission_id)),
+    )
+    return any(RunSpec.model_validate_json(row["spec"]).archive == archive for row in rows)
 
 
 def enqueue(db: sqlite3.Connection, spec: RunSpec, team_id: str, key: str, now: datetime) -> Run:

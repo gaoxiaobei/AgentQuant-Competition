@@ -5,13 +5,15 @@ from decimal import Decimal
 from typing import Annotated, Literal
 from uuid import UUID
 
-from pydantic import Field, StringConstraints
+from pydantic import Field, StringConstraints, model_validator
 
 from .sdk import Contract, Decision, Position
+from .strategy_package import ArchiveRuntime
 
 Identifier = Annotated[str, StringConstraints(min_length=1, max_length=64)]
 Title = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=80)]
 RunStatus = Literal["QUEUED", "RUNNING", "SUCCEEDED", "FAILED"]
+RunKind = Literal["validation", "official", "smoke"]
 
 
 class BaselineSource(Contract):
@@ -44,12 +46,21 @@ class CreateRun(Contract):
 class RunSpec(Contract):
     run_id: UUID
     submission_id: UUID
-    baseline_id: Identifier
+    baseline_id: Identifier | None = None
     dataset_id: Identifier
     rules_version: Identifier
     seed: int = 0
-    kind: Literal["validation", "official"] = "validation"
+    kind: RunKind = "validation"
     dataset_sha256: str | None = None
+    archive: ArchiveRuntime | None = None
+
+    @model_validator(mode="after")
+    def check_source(self) -> "RunSpec":
+        if (self.baseline_id is None) == (self.archive is None):
+            raise ValueError("exactly one strategy source is required")
+        if self.kind == "smoke" and self.archive is None:
+            raise ValueError("smoke tests require an archive")
+        return self
 
 
 class Metrics(Contract):
@@ -143,7 +154,7 @@ class Run(Contract):
     status: RunStatus
     created_at: datetime
     error: RunError | None = None
-    kind: Literal["validation", "official"] = "validation"
+    kind: RunKind = "validation"
 
 
 class CatalogEntry(Contract):

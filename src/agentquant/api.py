@@ -31,6 +31,7 @@ from .contracts import (
 from .demo_catalog import CATALOG, DATASET_ID, RULES_VERSION
 from .http import ApiError, IdempotencyKey, Store, request_id
 from .jobs import ArchiveExecutionUnavailable, ArchiveUnavailable, IdempotencyConflict, JobStore, local_database
+from .strategy_package import configured_sandbox
 
 
 def create_app(
@@ -45,6 +46,7 @@ def create_app(
         reviews.initialize(app.state.jobs)
         uploads.initialize(app.state.jobs)
         app.state.clock = clock
+        app.state.sandbox = configured_sandbox()
         app.state.allow_demo = allow_demo if allow_demo is not None else os.getenv("AGENTQUANT_ALLOW_DEMO", "1") == "1"
         app.state.secure_cookie = (
             secure_cookie if secure_cookie is not None else os.getenv("AGENTQUANT_SECURE_COOKIE", "0") == "1"
@@ -100,17 +102,53 @@ def create_app(
         except ArchiveUnavailable:
             raise ApiError(404, "ARCHIVE_NOT_FOUND", "该策略包不存在或尚未完成校验") from None
 
+    @app.get(f"{prefix}/submissions/{{submission_id}}", operation_id="getSubmission", responses=not_found)
+    def submission_details(submission_id: UUID, jobs: Store, team: accounts.ValidationTeam) -> Submission:
+        submission = jobs.get_submission(submission_id, team)
+        if submission is None:
+            raise ApiError(404, "SUBMISSION_NOT_FOUND", "该提交不存在")
+        return submission
+
+    @app.post(f"{prefix}/submissions/{{submission_id}}/smoke-tests", status_code=202,
+              operation_id="createSmokeTest", responses={**not_found, 409: {"model": ErrorResponse}})
+    def create_smoke_test(
+        submission_id: UUID, request: Request, jobs: Store, current: accounts.Authenticated, key: IdempotencyKey,
+    ) -> Run:
+        team = accounts.require_team(current)
+        if request.app.state.sandbox is None:
+            raise ApiError(409, "SANDBOX_UNAVAILABLE", "策略沙箱尚未配置")
+        try:
+            run = jobs.create_run(
+                CreateRun(submission_id=submission_id, dataset_id=DATASET_ID), key, RULES_VERSION, team,
+                authorize=lambda db, now: competition.check_validation(db, team, now, quota=True),
+                sandbox=request.app.state.sandbox, smoke=True,
+            )
+        except ArchiveExecutionUnavailable:
+            raise ApiError(409, "ARCHIVE_MANIFEST_REQUIRED", "冒烟检查需要通过校验并含清单的策略 ZIP") from None
+        except IdempotencyConflict:
+            raise ApiError(409, "IDEMPOTENCY_CONFLICT", "相同请求标识已用于不同的请求") from None
+        if run is None:
+            raise ApiError(404, "SUBMISSION_NOT_FOUND", "该提交不存在")
+        return run
+
+    @app.get(f"{prefix}/smoke-tests/{{run_id}}", operation_id="getSmokeTest", responses=not_found)
+    def smoke_test_status(run_id: UUID, jobs: Store, current: accounts.Authenticated) -> Run:
+        entry = jobs.get_run(run_id, accounts.require_team(current), kind="smoke")
+        if entry is None:
+            raise ApiError(404, "RUN_NOT_FOUND", "该冒烟测试不存在")
+        return entry[0]
+
     @app.post(f"{prefix}/runs", status_code=202, operation_id="createRun",
               responses={**not_found, 409: {"model": ErrorResponse}, 429: {"model": ErrorResponse}})
     def create_run(
-        data: CreateRun, jobs: Store, team: accounts.ValidationTeam,
+        data: CreateRun, request: Request, jobs: Store, team: accounts.ValidationTeam,
         key: IdempotencyKey,
     ) -> Run:
         if data.dataset_id != DATASET_ID:
             raise ApiError(404, "DATASET_NOT_FOUND", "该样例数据集不存在")
         try:
             run = jobs.create_run(
-                data, key, RULES_VERSION, team,
+                data, key, RULES_VERSION, team, sandbox=request.app.state.sandbox,
                 authorize=lambda db, now: competition.check_validation(db, team, now, quota=True),
             )
         except IdempotencyConflict:

@@ -14,8 +14,9 @@ from .contracts import ArchiveSource, CatalogEntry, EvaluationResult, Run, RunSp
 from .demo import load_dataset
 from .demo_catalog import CATALOG, DATASET_ID, OFFICIAL_DATASET_ID, RULES_VERSION, dataset_bytes
 from .http import ApiError, Store
-from .jobs import JobStore, enqueue, read_run
+from .jobs import JobStore, enqueue, passed_smoke, read_run
 from .sdk import Contract
+from .strategy_package import ArchiveRuntime, SandboxSettings
 
 COMPETITION_ID = "track-2"
 TIMEZONE = timezone(timedelta(hours=8))
@@ -93,7 +94,8 @@ class Selection(SelectionInput):
 
 class FreezeReceipt(Selection):
     frozen_at: datetime
-    baseline_id: str
+    baseline_id: str | None = None
+    archive: ArchiveRuntime | None = None
     rules_version: str
     seed: int = 0
 
@@ -237,6 +239,18 @@ def get_selection(competition_id: str, current: Authenticated, jobs: Store) -> S
     return Selection.model_validate(dict(row))
 
 
+def ready_archive(
+    db: Connection, submission: Submission, team_id: str, sandbox: SandboxSettings | None,
+) -> ArchiveRuntime:
+    if sandbox is not None and isinstance(submission.source, ArchiveSource) and submission.artifact_sha256:
+        archive = ArchiveRuntime(
+            upload_id=str(submission.source.upload_id), artifact_sha256=submission.artifact_sha256, sandbox=sandbox,
+        )
+        if passed_smoke(db, submission.id, team_id, archive):
+            return archive
+    raise ApiError(409, "STRATEGY_SMOKE_TEST_REQUIRED", "策略包尚未通过当前运行环境的沙箱试运行")
+
+
 @router.put("/competitions/{competition_id}/final-selection", operation_id="setFinalSelection")
 def set_selection(competition_id: str, data: SelectionInput, current: Authenticated,
                   request: Request, jobs: Store) -> Selection:
@@ -252,8 +266,9 @@ def set_selection(competition_id: str, data: SelectionInput, current: Authentica
         ).fetchone()
         if submission is None:
             raise ApiError(404, "SUBMISSION_NOT_FOUND", "该提交不存在")
-        if isinstance(Submission.model_validate_json(submission["record"]).source, ArchiveSource):
-            raise ApiError(409, "STRATEGY_SMOKE_TEST_REQUIRED", "策略包尚未通过沙箱试运行")
+        selected = Submission.model_validate_json(submission["record"])
+        if isinstance(selected.source, ArchiveSource):
+            ready_archive(db, selected, team_id, request.app.state.sandbox)
         row = db.execute("SELECT revision FROM final_selections WHERE team_id = ?", (team_id,)).fetchone()
         revision = row["revision"] if row else 0
         if revision != data.revision:
@@ -284,11 +299,15 @@ def freeze(competition_id: str, current: Authenticated, request: Request, jobs: 
         ).fetchall()
         for row in rows:
             submission = Submission.model_validate_json(row["record"])
+            baseline = None
+            archive = None
             if isinstance(submission.source, ArchiveSource):
-                raise ApiError(409, "STRATEGY_SMOKE_TEST_REQUIRED", "策略包尚未通过沙箱试运行")
+                archive = ready_archive(db, submission, row["team_id"], request.app.state.sandbox)
+            else:
+                baseline = submission.source.baseline_id
             receipt = FreezeReceipt(
                 team_id=row["team_id"], submission_id=submission.id, revision=row["revision"],
-                frozen_at=now, baseline_id=submission.source.baseline_id, rules_version=RULES_VERSION,
+                frozen_at=now, baseline_id=baseline, archive=archive, rules_version=RULES_VERSION,
             )
             db.execute("INSERT INTO freeze_records VALUES (?, ?)", (row["team_id"], receipt.model_dump_json()))
         db.execute("UPDATE competition_settings SET frozen_at = ? WHERE id = 1", (now.isoformat(),))
@@ -343,7 +362,7 @@ def create_batch(current: Authenticated, request: Request, jobs: Store) -> Offic
         for row in receipts:
             receipt = FreezeReceipt.model_validate_json(row["receipt"])
             spec = RunSpec(
-                run_id=uuid4(), submission_id=receipt.submission_id, baseline_id=receipt.baseline_id,
+                run_id=uuid4(), submission_id=receipt.submission_id, baseline_id=receipt.baseline_id, archive=receipt.archive,
                 dataset_id=OFFICIAL_DATASET_ID, dataset_sha256=dataset_hash, rules_version=receipt.rules_version,
                 seed=receipt.seed, kind="official",
             )

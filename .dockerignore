@@ -1,0 +1,8 @@
+**
+!src/
+!src/agentquant/
+!src/agentquant/*.py
+!pyproject.toml
+!uv.lock
+!deploy/
+!deploy/strategy.Dockerfile

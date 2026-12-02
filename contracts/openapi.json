@@ -784,7 +784,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/CompetitionSettings"
+                "$ref": "#/components/schemas/CompetitionSettings-Input"
               }
             }
           }
@@ -5185,7 +5185,7 @@
         ],
         "title": "CatalogEntry"
       },
-      "CompetitionSettings": {
+      "CompetitionSettings-Input": {
         "properties": {
           "validation_deadline": {
             "type": "string",
@@ -5208,6 +5208,121 @@
             "exclusiveMaximum": 10000.0,
             "minimum": 1.0,
             "title": "Quant Weight Bps"
+          },
+          "trading_rules": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Rules-Input"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "official_dataset_id": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$",
+            "title": "Official Dataset Id",
+            "default": "synthetic-official-v1"
+          },
+          "official_first_date": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Official First Date"
+          },
+          "official_last_date": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Official Last Date"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "validation_deadline",
+          "official_ready_at",
+          "daily_validation_limit",
+          "quant_weight_bps"
+        ],
+        "title": "CompetitionSettings"
+      },
+      "CompetitionSettings-Output": {
+        "properties": {
+          "validation_deadline": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Validation Deadline"
+          },
+          "official_ready_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Official Ready At"
+          },
+          "daily_validation_limit": {
+            "type": "integer",
+            "maximum": 1000.0,
+            "minimum": 1.0,
+            "title": "Daily Validation Limit"
+          },
+          "quant_weight_bps": {
+            "type": "integer",
+            "exclusiveMaximum": 10000.0,
+            "minimum": 1.0,
+            "title": "Quant Weight Bps"
+          },
+          "trading_rules": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Rules-Output"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "official_dataset_id": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$",
+            "title": "Official Dataset Id",
+            "default": "synthetic-official-v1"
+          },
+          "official_first_date": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Official First Date"
+          },
+          "official_last_date": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Official Last Date"
           }
         },
         "additionalProperties": false,
@@ -5253,12 +5368,20 @@
           "settings": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/CompetitionSettings"
+                "$ref": "#/components/schemas/CompetitionSettings-Output"
               },
               {
                 "type": "null"
               }
             ]
+          },
+          "allowed_actions": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Allowed Actions",
+            "default": []
           }
         },
         "additionalProperties": false,
@@ -5606,6 +5729,27 @@
           "rules_version": {
             "type": "string",
             "title": "Rules Version"
+          },
+          "trading_rules": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Rules-Output"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "quant_weight_bps": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quant Weight Bps"
           },
           "seed": {
             "type": "integer",
@@ -6277,6 +6421,190 @@
           "reproducibility"
         ],
         "title": "RubricScores"
+      },
+      "Rules-Input": {
+        "properties": {
+          "version": {
+            "type": "string",
+            "title": "Version"
+          },
+          "initial_cash": {
+            "anyOf": [
+              {
+                "type": "number",
+                "exclusiveMinimum": 0.0
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "Initial Cash"
+          },
+          "fee_bps": {
+            "type": "integer",
+            "exclusiveMaximum": 10000.0,
+            "minimum": 0.0,
+            "title": "Fee Bps"
+          },
+          "lot_size": {
+            "type": "integer",
+            "exclusiveMinimum": 0.0,
+            "title": "Lot Size"
+          },
+          "sell_fee_bps": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "exclusiveMaximum": 10000.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sell Fee Bps"
+          },
+          "slippage_bps": {
+            "type": "integer",
+            "exclusiveMaximum": 10000.0,
+            "minimum": 0.0,
+            "title": "Slippage Bps",
+            "default": 0
+          },
+          "max_weight_bps": {
+            "type": "integer",
+            "maximum": 10000.0,
+            "exclusiveMinimum": 0.0,
+            "title": "Max Weight Bps",
+            "default": 10000
+          },
+          "max_order_shares": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "exclusiveMinimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Order Shares"
+          },
+          "max_position_shares": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "exclusiveMinimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Position Shares"
+          },
+          "allow_odd_lot_sale": {
+            "type": "boolean",
+            "title": "Allow Odd Lot Sale",
+            "default": true
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "version",
+          "initial_cash",
+          "fee_bps",
+          "lot_size"
+        ],
+        "title": "Rules"
+      },
+      "Rules-Output": {
+        "properties": {
+          "version": {
+            "type": "string",
+            "title": "Version"
+          },
+          "initial_cash": {
+            "type": "string",
+            "title": "Initial Cash"
+          },
+          "fee_bps": {
+            "type": "integer",
+            "exclusiveMaximum": 10000.0,
+            "minimum": 0.0,
+            "title": "Fee Bps"
+          },
+          "lot_size": {
+            "type": "integer",
+            "exclusiveMinimum": 0.0,
+            "title": "Lot Size"
+          },
+          "sell_fee_bps": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "exclusiveMaximum": 10000.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sell Fee Bps"
+          },
+          "slippage_bps": {
+            "type": "integer",
+            "exclusiveMaximum": 10000.0,
+            "minimum": 0.0,
+            "title": "Slippage Bps",
+            "default": 0
+          },
+          "max_weight_bps": {
+            "type": "integer",
+            "maximum": 10000.0,
+            "exclusiveMinimum": 0.0,
+            "title": "Max Weight Bps",
+            "default": 10000
+          },
+          "max_order_shares": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "exclusiveMinimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Order Shares"
+          },
+          "max_position_shares": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "exclusiveMinimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Position Shares"
+          },
+          "allow_odd_lot_sale": {
+            "type": "boolean",
+            "title": "Allow Odd Lot Sale",
+            "default": true
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "version",
+          "initial_cash",
+          "fee_bps",
+          "lot_size"
+        ],
+        "title": "Rules"
       },
       "Run": {
         "properties": {

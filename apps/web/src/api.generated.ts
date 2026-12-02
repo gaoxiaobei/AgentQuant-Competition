@@ -893,7 +893,7 @@ export interface components {
             name: string;
         };
         /** CompetitionSettings */
-        CompetitionSettings: {
+        "CompetitionSettings-Input": {
             /**
              * Validation Deadline
              * Format: date-time
@@ -908,6 +908,43 @@ export interface components {
             daily_validation_limit: number;
             /** Quant Weight Bps */
             quant_weight_bps: number;
+            trading_rules?: components["schemas"]["Rules-Input"] | null;
+            /**
+             * Official Dataset Id
+             * @default synthetic-official-v1
+             */
+            official_dataset_id: string;
+            /** Official First Date */
+            official_first_date?: string | null;
+            /** Official Last Date */
+            official_last_date?: string | null;
+        };
+        /** CompetitionSettings */
+        "CompetitionSettings-Output": {
+            /**
+             * Validation Deadline
+             * Format: date-time
+             */
+            validation_deadline: string;
+            /**
+             * Official Ready At
+             * Format: date-time
+             */
+            official_ready_at: string;
+            /** Daily Validation Limit */
+            daily_validation_limit: number;
+            /** Quant Weight Bps */
+            quant_weight_bps: number;
+            trading_rules?: components["schemas"]["Rules-Output"] | null;
+            /**
+             * Official Dataset Id
+             * @default synthetic-official-v1
+             */
+            official_dataset_id: string;
+            /** Official First Date */
+            official_first_date?: string | null;
+            /** Official Last Date */
+            official_last_date?: string | null;
         };
         /** CompetitionState */
         CompetitionState: {
@@ -931,7 +968,12 @@ export interface components {
              * @default demo-v1
              */
             rules_version: string;
-            settings: components["schemas"]["CompetitionSettings"] | null;
+            settings: components["schemas"]["CompetitionSettings-Output"] | null;
+            /**
+             * Allowed Actions
+             * @default []
+             */
+            allowed_actions: string[];
         };
         /** CreateRun */
         CreateRun: {
@@ -1078,6 +1120,9 @@ export interface components {
             archive?: components["schemas"]["ArchiveRuntime"] | null;
             /** Rules Version */
             rules_version: string;
+            trading_rules?: components["schemas"]["Rules-Output"] | null;
+            /** Quant Weight Bps */
+            quant_weight_bps?: number | null;
             /**
              * Seed
              * @default 0
@@ -1364,6 +1409,70 @@ export interface components {
             innovation: number;
             /** Reproducibility */
             reproducibility: number;
+        };
+        /** Rules */
+        "Rules-Input": {
+            /** Version */
+            version: string;
+            /** Initial Cash */
+            initial_cash: number | string;
+            /** Fee Bps */
+            fee_bps: number;
+            /** Lot Size */
+            lot_size: number;
+            /** Sell Fee Bps */
+            sell_fee_bps?: number | null;
+            /**
+             * Slippage Bps
+             * @default 0
+             */
+            slippage_bps: number;
+            /**
+             * Max Weight Bps
+             * @default 10000
+             */
+            max_weight_bps: number;
+            /** Max Order Shares */
+            max_order_shares?: number | null;
+            /** Max Position Shares */
+            max_position_shares?: number | null;
+            /**
+             * Allow Odd Lot Sale
+             * @default true
+             */
+            allow_odd_lot_sale: boolean;
+        };
+        /** Rules */
+        "Rules-Output": {
+            /** Version */
+            version: string;
+            /** Initial Cash */
+            initial_cash: string;
+            /** Fee Bps */
+            fee_bps: number;
+            /** Lot Size */
+            lot_size: number;
+            /** Sell Fee Bps */
+            sell_fee_bps?: number | null;
+            /**
+             * Slippage Bps
+             * @default 0
+             */
+            slippage_bps: number;
+            /**
+             * Max Weight Bps
+             * @default 10000
+             */
+            max_weight_bps: number;
+            /** Max Order Shares */
+            max_order_shares?: number | null;
+            /** Max Position Shares */
+            max_position_shares?: number | null;
+            /**
+             * Allow Odd Lot Sale
+             * @default true
+             */
+            allow_odd_lot_sale: boolean;
         };
         /** Run */
         Run: {
@@ -2232,7 +2341,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["CompetitionSettings"];
+                "application/json": components["schemas"]["CompetitionSettings-Input"];
             };
         };
         responses: {

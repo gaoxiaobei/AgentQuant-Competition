@@ -55,7 +55,7 @@
 
 联调赛事 ID 为 `track-2`。组织者通过 `PUT /api/v1/admin/competitions/track-2` 一次性配置带时区的 `validation_deadline`、`official_ready_at`，以及 `daily_validation_limit` 和 `quant_weight_bps`。前端通过 `GET /api/v1/competitions/track-2` 读取服务器时间与阶段。验证额度按北京时间的自然日计算，赛事尚未配置时每队每日可创建 20 个任务。
 
-1. 参赛队通过赛事的 `/datasets` 和 `/datasets/{id}/download` 下载验证样例。正式样例仅由 Worker 读取。
+1. 参赛队通过赛事的 `/datasets` 和 `/datasets/{id}/download` 下载获准的因子包。下载内容仅含交易日、标的 ID、时点、因子和数据字典。正式执行数据仅供可信组件读取。
 2. 队长通过赛事的 `/final-selection` 选择本队提交，第一次携带 `revision: 0`。后续变更携带服务器返回的当前修订号。
 3. 验证截止后，组织者调用 `POST /api/v1/admin/competitions/track-2/freeze`。队伍通过赛事的 `/freeze-receipt` 查回执。到截止时刻，新的验证任务和选择变更即时关闭。
 4. 到正式数据就绪时间后，组织者调用 `POST /api/v1/admin/official-runs` 创建批次。批次锁定独立样例的校验值，Worker 对每支已封榜队伍执行正式任务。组织者可以轮询批次，查询成功结果，带理由重跑失败任务。
@@ -100,3 +100,12 @@ npm --prefix apps/web run generate:api
 数据工作包交付标准化数据包和版本清单。清单至少记录数据集 ID、模式版本、数据分区、覆盖交易日、可用时间口径、文件校验值和发布范围。训练和验证下载包与主办方评测快照按发布范围交付。供应方凭据保留在采集侧。
 
 赛务后端按数据集 ID 登记版本及授权信息。评测 Worker 按运行清单固定的数据集 ID 读取快照，校验版本和模式后交给评测器。前端通过业务 API 展示已授权的目录和下载入口。当前 [synthetic-v1.json](../src/agentquant/synthetic-v1.json) 可用于提前联调，真实数据包以评测输入模式和赛前数据规则验收。
+
+
+注册已验收的数据包时，为 API 和 Worker 指定相同的 `AGENTQUANT_DATA_ROOT`。数据负责方运行下面的命令，正式快照省略 `--public`，只发布训练因子时省略 `--evaluation`。
+
+```sh
+uv run --locked python -m agentquant.datasets --manifest manifest.json --public factors.json --evaluation snapshot.json --quality-report quality.json
+```
+
+`DatasetManifest` 定义分区、对象摘要、交易日、列字典及授权队伍。注册会校验对象摘要、交易日及因子模式，并按内容摘要存档。已登记版本不可被其他内容覆盖。正式配置可指定 `official_dataset_id`、起止交易日和 `trading_rules`，封榜保存规则快照，创建正式批次时核对已登记数据和质量报告。组委会和数据负责人负责按正式规则确认交易日历、质量口径及数据授权。

@@ -9,9 +9,9 @@ from pydantic import AwareDatetime, Field, TypeAdapter, model_validator
 
 from .contracts import AccountDay, DecisionDay, EquityPoint, EvaluationResult, Metrics, OrderShortfall, ShortfallReason, Trade
 from .sdk import Contract, Decision, FactorValue, Position, Snapshot, Strategy, StrategyContext, Target
+from .trading_rules import BASIS_POINTS, Rules
 
 CENT = Decimal("0.01")
-BASIS_POINTS = 10_000
 Price = Annotated[Decimal, Field(gt=0)]
 decision_adapter = TypeAdapter(Decision)
 
@@ -86,19 +86,6 @@ class Dataset(Contract):
             if len(actions) != len(day.actions):
                 raise ValueError("account actions must have unique assets")
         return self
-
-
-class Rules(Contract):
-    version: str
-    initial_cash: Annotated[Decimal, Field(gt=0, decimal_places=2)]
-    fee_bps: Annotated[int, Field(ge=0, lt=BASIS_POINTS)]
-    lot_size: Annotated[int, Field(gt=0)]
-    sell_fee_bps: Annotated[int, Field(ge=0, lt=BASIS_POINTS)] | None = None
-    slippage_bps: Annotated[int, Field(ge=0, lt=BASIS_POINTS)] = 0
-    max_weight_bps: Annotated[int, Field(gt=0, le=BASIS_POINTS)] = BASIS_POINTS
-    max_order_shares: Annotated[int, Field(gt=0)] | None = None
-    max_position_shares: Annotated[int, Field(gt=0)] | None = None
-    allow_odd_lot_sale: bool = True
 
 
 def evaluate(

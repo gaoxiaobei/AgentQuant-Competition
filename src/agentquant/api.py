@@ -28,7 +28,9 @@ from .contracts import (
     Submission,
     TradePage,
 )
+from .datasets import load_manifest
 from .demo_catalog import CATALOG, DATASET_ID, RULES_VERSION
+from .evaluator import MarketDataError
 from .http import ApiError, IdempotencyKey, Store, request_id
 from .jobs import ArchiveExecutionUnavailable, ArchiveUnavailable, IdempotencyConflict, JobStore, local_database
 from .strategy_package import configured_sandbox
@@ -121,7 +123,7 @@ def create_app(
             run = jobs.create_run(
                 CreateRun(submission_id=submission_id, dataset_id=DATASET_ID), key, RULES_VERSION, team,
                 authorize=lambda db, now: competition.check_validation(db, team, now, quota=True),
-                sandbox=request.app.state.sandbox, smoke=True,
+                sandbox=request.app.state.sandbox, smoke=True, resolve_rules=competition.validation_rules,
             )
         except ArchiveExecutionUnavailable:
             raise ApiError(409, "ARCHIVE_MANIFEST_REQUIRED", "冒烟检查需要通过校验并含清单的策略 ZIP") from None
@@ -144,11 +146,19 @@ def create_app(
         data: CreateRun, request: Request, jobs: Store, team: accounts.ValidationTeam,
         key: IdempotencyKey,
     ) -> Run:
+        dataset_sha256 = None
         if data.dataset_id != DATASET_ID:
-            raise ApiError(404, "DATASET_NOT_FOUND", "该样例数据集不存在")
+            try:
+                manifest = load_manifest(data.dataset_id) if team else None
+            except MarketDataError as error:
+                raise ApiError(503, "DATASET_UNAVAILABLE", "数据版本暂不可用") from error
+            if manifest is None or manifest.partition != "validation" or not manifest.permits(team):
+                raise ApiError(404, "DATASET_NOT_FOUND", "该验证数据集不存在")
+            dataset_sha256 = manifest.evaluation_sha256
         try:
             run = jobs.create_run(
                 data, key, RULES_VERSION, team, sandbox=request.app.state.sandbox,
+                dataset_sha256=dataset_sha256, resolve_rules=competition.validation_rules if team else None,
                 authorize=lambda db, now: competition.check_validation(db, team, now, quota=True),
             )
         except IdempotencyConflict:

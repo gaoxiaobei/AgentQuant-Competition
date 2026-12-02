@@ -14,6 +14,7 @@ from uuid import UUID, uuid4
 
 from .contracts import ArchiveSource, CreateRun, CreateSubmission, EvaluationResult, Run, RunAttempt, RunError, RunSpec, Submission
 from .strategy_package import ArchiveRuntime, SandboxSettings, read_manifest
+from .trading_rules import Rules
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS submissions (
@@ -162,6 +163,8 @@ class JobStore:
         self, data: CreateRun, key: str, rules_version: str, team_id: str = "", *,
         authorize: Callable[[sqlite3.Connection, datetime], None] | None = None,
         sandbox: SandboxSettings | None = None, smoke: bool = False,
+        dataset_sha256: str | None = None,
+        resolve_rules: Callable[[sqlite3.Connection], Rules | None] | None = None,
     ) -> Run | None:
         with self.transaction() as db:
             previous = db.execute(
@@ -210,10 +213,12 @@ class JobStore:
             now = self.clock()
             if authorize is not None:
                 authorize(db, now)
+            rules = resolve_rules(db) if resolve_rules is not None else None
             spec = RunSpec(
                 run_id=uuid4(), submission_id=submission.id, dataset_id=data.dataset_id,
-                baseline_id=baseline, rules_version=rules_version,
+                baseline_id=baseline, rules_version=rules.version if rules else rules_version,
                 archive=archive, kind="smoke" if smoke else "validation",
+                dataset_sha256=dataset_sha256, trading_rules=rules,
             )
             return enqueue(db, spec, team_id, key, now)
 

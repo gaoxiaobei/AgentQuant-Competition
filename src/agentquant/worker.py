@@ -48,11 +48,9 @@ def run_once(jobs: JobStore) -> bool:
         if spec.archive is None:
             outcome = demo.run(spec, on_progress=progress)
         else:
-            if spec.rules_version != demo.RULES.version:
-                raise ValueError("unknown rules version")
             dataset = demo.load_dataset(spec.dataset_id, spec.dataset_sha256)
             with open_strategy(jobs.archive_bytes(spec), spec.archive) as strategy:
-                outcome = evaluate(dataset, strategy, demo.RULES, spec.seed, on_progress=progress)
+                outcome = evaluate(dataset, strategy, demo.rules_for(spec), spec.seed, on_progress=progress)
     except LeaseLost:
         logger.warning("Run %s lost its lease", claim.spec.run_id)
         return True

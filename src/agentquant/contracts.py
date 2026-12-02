@@ -9,6 +9,7 @@ from pydantic import Field, StringConstraints, model_validator
 
 from .sdk import Contract, Decision, Position
 from .strategy_package import ArchiveRuntime
+from .trading_rules import Rules
 
 Identifier = Annotated[str, StringConstraints(min_length=1, max_length=64)]
 Title = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=80)]
@@ -53,11 +54,14 @@ class RunSpec(Contract):
     kind: RunKind = "validation"
     dataset_sha256: str | None = None
     archive: ArchiveRuntime | None = None
+    trading_rules: Rules | None = None
 
     @model_validator(mode="after")
     def check_source(self) -> "RunSpec":
         if (self.baseline_id is None) == (self.archive is None):
             raise ValueError("exactly one strategy source is required")
+        if self.trading_rules is not None and self.trading_rules.version != self.rules_version:
+            raise ValueError("rules snapshot does not match its version")
         if self.kind == "smoke" and self.archive is None:
             raise ValueError("smoke tests require an archive")
         return self

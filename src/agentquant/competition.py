@@ -1,6 +1,6 @@
 """Race schedule, frozen entries and official evaluation batches."""
 
-from datetime import UTC, datetime, time, timedelta, timezone
+from datetime import date, UTC, datetime, time, timedelta, timezone
 from hashlib import sha256
 from sqlite3 import Connection
 from typing import Annotated, Literal
@@ -11,12 +11,15 @@ from pydantic import AwareDatetime, Field, model_validator
 
 from .accounts import Authenticated, require_role, require_team
 from .contracts import ArchiveSource, CatalogEntry, EvaluationResult, Run, RunSpec, Submission
+from .datasets import DatasetId, demo_factor_package, load_manifest, published_manifests, read_object
 from .demo import load_dataset
+from .evaluator import MarketDataError
 from .demo_catalog import CATALOG, DATASET_ID, OFFICIAL_DATASET_ID, RULES_VERSION, dataset_bytes
 from .http import ApiError, Store
 from .jobs import JobStore, enqueue, passed_smoke, read_run
 from .sdk import Contract
 from .strategy_package import ArchiveRuntime, SandboxSettings
+from .trading_rules import Rules
 
 COMPETITION_ID = "track-2"
 TIMEZONE = timezone(timedelta(hours=8))
@@ -67,11 +70,24 @@ class CompetitionSettings(Contract):
     official_ready_at: AwareDatetime
     daily_validation_limit: Annotated[int, Field(strict=True, ge=1, le=1000)]
     quant_weight_bps: Annotated[int, Field(strict=True, ge=1, lt=10_000)]
+    trading_rules: Rules | None = None
+    official_dataset_id: DatasetId = OFFICIAL_DATASET_ID
+    official_first_date: date | None = None
+    official_last_date: date | None = None
 
     @model_validator(mode="after")
     def validate_dates(self):
         if self.official_ready_at < self.validation_deadline:
             raise ValueError("official_ready_at must be on or after validation_deadline")
+        if self.official_dataset_id != OFFICIAL_DATASET_ID:
+            if self.trading_rules is None or self.trading_rules.version == RULES_VERSION:
+                raise ValueError("registered official datasets require versioned trading rules")
+            if self.official_first_date is None or self.official_last_date is None:
+                raise ValueError("registered official datasets require approved trading-date boundaries")
+            if not self.validation_deadline.astimezone(TIMEZONE).date() < self.official_first_date <= self.official_last_date:
+                raise ValueError("the official window must follow the validation deadline")
+            if self.official_last_date > self.official_ready_at.astimezone(TIMEZONE).date():
+                raise ValueError("official data cannot be ready before the last trading date")
         return self
 
 
@@ -81,6 +97,7 @@ class CompetitionState(Contract):
     phase: Literal["unconfigured", "validation", "awaiting_freeze", "frozen", "official_ready", "evaluating", "published"]
     rules_version: str = RULES_VERSION
     settings: CompetitionSettings | None
+    allowed_actions: tuple[str, ...] = ()
 
 
 class SelectionInput(Contract):
@@ -97,6 +114,8 @@ class FreezeReceipt(Selection):
     baseline_id: str | None = None
     archive: ArchiveRuntime | None = None
     rules_version: str
+    trading_rules: Rules | None = None
+    quant_weight_bps: int | None = None
     seed: int = 0
 
 
@@ -179,7 +198,24 @@ def competition_state(db: Connection, now: datetime) -> CompetitionState:
         phase = "evaluating"
     else:
         phase = "official_ready"
-    return CompetitionState(server_time=now, phase=phase, settings=settings)
+    actions = {
+        "unconfigured": ("validate", "configure"),
+        "validation": ("validate", "select_final"),
+        "awaiting_freeze": ("freeze",),
+        "frozen": (),
+        "official_ready": ("create_official_batch",),
+        "evaluating": ("review", "publish"),
+        "published": ("view_leaderboard",),
+    }
+    return CompetitionState(
+        server_time=now, phase=phase, settings=settings, allowed_actions=actions[phase],
+        rules_version=settings.trading_rules.version if settings and settings.trading_rules else RULES_VERSION,
+    )
+
+
+def validation_rules(db: Connection) -> Rules | None:
+    settings, _ = read_settings(db)
+    return settings.trading_rules if settings else None
 
 
 @router.get("/competitions/{competition_id}", operation_id="getCompetition")
@@ -211,22 +247,34 @@ def configure(competition_id: str, data: CompetitionSettings, current: Authentic
 @router.get("/competitions/{competition_id}/datasets", operation_id="listDatasets")
 def list_datasets(competition_id: str, current: Authenticated) -> tuple[CatalogEntry, ...]:
     ensure_competition(competition_id)
-    require_team(current)
-    return CATALOG.datasets
+    team = require_team(current)
+    try:
+        return CATALOG.datasets + tuple(
+            CatalogEntry(id=item.id, name=item.name) for item in published_manifests(team)
+        )
+    except MarketDataError as error:
+        raise ApiError(503, "DATASET_UNAVAILABLE", "数据目录暂不可用") from error
 
 
 @router.get("/competitions/{competition_id}/datasets/{dataset_id}/download", operation_id="downloadDataset",
             response_class=Response, responses={200: {"content": {"application/json": {}}}})
 def download_dataset(competition_id: str, dataset_id: str, current: Authenticated) -> Response:
     ensure_competition(competition_id)
-    require_team(current)
-    if dataset_id != DATASET_ID:
-        raise ApiError(404, "DATASET_NOT_FOUND", "该数据集不存在")
+    team = require_team(current)
+    try:
+        if dataset_id == DATASET_ID:
+            content = demo_factor_package().model_dump_json().encode()
+        else:
+            manifest = load_manifest(dataset_id)
+            if manifest is None or manifest.public_sha256 is None or not manifest.permits(team):
+                raise ApiError(404, "DATASET_NOT_FOUND", "该数据集不存在")
+            content = read_object(manifest.public_sha256)
+    except MarketDataError as error:
+        raise ApiError(503, "DATASET_UNAVAILABLE", "数据版本暂不可用") from error
     return Response(
-        dataset_bytes(dataset_id), media_type="application/json",
-        headers={"Content-Disposition": f'attachment; filename="{DATASET_ID}.json"', "Cache-Control": "private, no-store"},
+        content, media_type="application/json",
+        headers={"Content-Disposition": f'attachment; filename="{dataset_id}.json"', "Cache-Control": "private, no-store"},
     )
-
 
 @router.get("/competitions/{competition_id}/final-selection", operation_id="getFinalSelection")
 def get_selection(competition_id: str, current: Authenticated, jobs: Store) -> Selection:
@@ -307,7 +355,9 @@ def freeze(competition_id: str, current: Authenticated, request: Request, jobs: 
                 baseline = submission.source.baseline_id
             receipt = FreezeReceipt(
                 team_id=row["team_id"], submission_id=submission.id, revision=row["revision"],
-                frozen_at=now, baseline_id=baseline, archive=archive, rules_version=RULES_VERSION,
+                frozen_at=now, baseline_id=baseline, archive=archive,
+                rules_version=settings.trading_rules.version if settings.trading_rules else RULES_VERSION,
+                trading_rules=settings.trading_rules, quant_weight_bps=settings.quant_weight_bps,
             )
             db.execute("INSERT INTO freeze_records VALUES (?, ?)", (row["team_id"], receipt.model_dump_json()))
         db.execute("UPDATE competition_settings SET frozen_at = ? WHERE id = 1", (now.isoformat(),))
@@ -352,8 +402,21 @@ def create_batch(current: Authenticated, request: Request, jobs: Store) -> Offic
         receipts = db.execute("SELECT receipt FROM freeze_records ORDER BY team_id").fetchall()
         if not receipts:
             raise ApiError(409, "NO_FROZEN_ENTRIES", "没有已冻结的参赛提交")
-        dataset_hash = sha256(dataset_bytes(OFFICIAL_DATASET_ID)).hexdigest()
-        load_dataset(OFFICIAL_DATASET_ID, dataset_hash)
+        dataset_id = settings.official_dataset_id
+        try:
+            if dataset_id == OFFICIAL_DATASET_ID:
+                dataset_hash = sha256(dataset_bytes(dataset_id)).hexdigest()
+            else:
+                manifest = load_manifest(dataset_id)
+                if (manifest is None or manifest.partition != "official" or not manifest.evaluation_sha256
+                        or manifest.trading_dates[0] != settings.official_first_date
+                        or manifest.trading_dates[-1] != settings.official_last_date):
+                    raise MarketDataError("official manifest does not match the approved schedule")
+                read_object(manifest.quality_report_sha256)
+                dataset_hash = manifest.evaluation_sha256
+            load_dataset(dataset_id, dataset_hash)
+        except MarketDataError as error:
+            raise ApiError(409, "OFFICIAL_DATA_NOT_READY", "正式快照或质量报告未通过核验") from error
         batch_id = str(uuid4())
         batch = db.execute(
             "INSERT INTO official_batches VALUES (?, ?, ?, ?) RETURNING *",
@@ -363,7 +426,8 @@ def create_batch(current: Authenticated, request: Request, jobs: Store) -> Offic
             receipt = FreezeReceipt.model_validate_json(row["receipt"])
             spec = RunSpec(
                 run_id=uuid4(), submission_id=receipt.submission_id, baseline_id=receipt.baseline_id, archive=receipt.archive,
-                dataset_id=OFFICIAL_DATASET_ID, dataset_sha256=dataset_hash, rules_version=receipt.rules_version,
+                dataset_id=dataset_id, dataset_sha256=dataset_hash, rules_version=receipt.rules_version,
+                trading_rules=receipt.trading_rules,
                 seed=receipt.seed, kind="official",
             )
             run = enqueue(db, spec, str(receipt.team_id), str(uuid4()), now)

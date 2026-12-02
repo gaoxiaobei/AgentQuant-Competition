@@ -47,5 +47,3 @@ def read_manifest(archive: zipfile.ZipFile) -> StrategyManifest:
     if manifest.entrypoint not in names or not set(manifest.model_files) <= names - {MANIFEST}:
         raise ValueError("entrypoint or model file missing")
     return manifest
-
-

@@ -9,9 +9,9 @@ from uuid import UUID, uuid4
 from fastapi import APIRouter, Request, Response
 from pydantic import AwareDatetime, Field, ValidationError, model_validator
 
-from .accounts import Authenticated, require_captain, require_role, require_team
+from .accounts import Authenticated, Session, require_captain, require_role, require_team
 from .contracts import ArchiveSource, CatalogEntry, EvaluationResult, Run, RunSpec, Submission
-from .datasets import DatasetId, QualityReport, demo_factor_package, load_manifest, published_manifests, read_object
+from .datasets import DatasetId, DatasetManifest, QualityReport, demo_factor_package, load_manifest, published_manifests, read_object
 from .demo import load_dataset
 from .evaluator import MarketDataError
 from .demo_catalog import CATALOG, DATASET_ID, OFFICIAL_DATASET_ID, RULES_VERSION, dataset_bytes
@@ -331,18 +331,28 @@ def list_datasets(competition_id: str, current: Authenticated) -> tuple[CatalogE
         raise ApiError(503, "DATASET_UNAVAILABLE", "数据目录暂不可用") from error
 
 
+def authorize_dataset_download(dataset_id: str, current: Session) -> DatasetManifest | None:
+    team = require_team(current)
+    if dataset_id == DATASET_ID:
+        return None
+    try:
+        manifest = load_manifest(dataset_id)
+    except MarketDataError as error:
+        raise ApiError(503, "DATASET_UNAVAILABLE", "数据版本暂不可用") from error
+    if manifest is None or manifest.public_sha256 is None or not manifest.permits(team):
+        raise ApiError(404, "DATASET_NOT_FOUND", "该数据集不存在")
+    return manifest
+
+
 @router.get("/competitions/{competition_id}/datasets/{dataset_id}/download", operation_id="downloadDataset",
             response_class=Response, responses={200: {"content": {"application/json": {}}}})
 def download_dataset(competition_id: str, dataset_id: str, current: Authenticated) -> Response:
     ensure_competition(competition_id)
-    team = require_team(current)
+    manifest = authorize_dataset_download(dataset_id, current)
     try:
-        if dataset_id == DATASET_ID:
+        if manifest is None:
             content = demo_factor_package().model_dump_json().encode()
         else:
-            manifest = load_manifest(dataset_id)
-            if manifest is None or manifest.public_sha256 is None or not manifest.permits(team):
-                raise ApiError(404, "DATASET_NOT_FOUND", "该数据集不存在")
             content = read_object(manifest.public_sha256)
     except MarketDataError as error:
         raise ApiError(503, "DATASET_UNAVAILABLE", "数据版本暂不可用") from error

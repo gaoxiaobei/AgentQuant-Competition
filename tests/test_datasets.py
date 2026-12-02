@@ -84,6 +84,14 @@ def test_registered_validation_and_official_runs(tmp_path, monkeypatch, sign_in)
         dataset_url = f"{contest}/datasets/{validation.id}/download"
         assert other.get(dataset_url).status_code == 404
         assert owner.get(dataset_url).raise_for_status().json()["id"] == validation.id
+        download_links = f"{root}/download-links"
+        download_request = {"kind": "dataset", "id": validation.id}
+        assert other.post(download_links, json=download_request).status_code == 404
+        link = owner.post(download_links, json=download_request).raise_for_status().json()
+        assert other.get(link["path"]).status_code == 404
+        assert owner.get(link["path"]).raise_for_status().json()["id"] == validation.id
+        now = datetime.fromisoformat(link["expires_at"])
+        assert owner.get(link["path"]).status_code == 404
         assert owner.get(f"{contest}/datasets/{official.id}/download").status_code == 404
         sub = owner.post(f"{root}/submissions", json={
             "name": "Cash", "source": {"kind": "baseline", "baseline_id": "cash"},

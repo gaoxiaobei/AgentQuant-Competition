@@ -12,7 +12,7 @@ from uuid import UUID
 from fastapi import FastAPI, Query, Request
 from fastapi.responses import JSONResponse, Response
 
-from . import accounts, competition, operations, reviews, uploads
+from . import accounts, competition, downloads, operations, reviews, uploads
 from .contracts import (
     BaselineSource,
     Catalog,
@@ -47,6 +47,7 @@ def create_app(
         competition.initialize(app.state.jobs)
         reviews.initialize(app.state.jobs)
         uploads.initialize(app.state.jobs)
+        downloads.initialize(app.state.jobs)
         app.state.clock = clock
         app.state.sandbox = configured_sandbox()
         app.state.allow_demo = allow_demo if allow_demo is not None else os.getenv("AGENTQUANT_ALLOW_DEMO", "1") == "1"
@@ -66,6 +67,8 @@ def create_app(
     app.include_router(uploads.router, responses={**auth_errors, 404: {"model": ErrorResponse},
                                                   409: {"model": ErrorResponse}})
     app.include_router(operations.router, responses=auth_errors)
+    app.include_router(downloads.router, responses={**auth_errors, 404: {"model": ErrorResponse},
+                                                    409: {"model": ErrorResponse}})
     prefix = "/api/v1"
     not_found = {**auth_errors, 404: {"model": ErrorResponse}}
     result_errors = {**not_found, 409: {"model": ErrorResponse}}

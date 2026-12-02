@@ -130,3 +130,7 @@ uv run --locked python -m agentquant.backup verify /path/to/new-backup
 ```
 
 恢复演练先验证备份，再将副本拷贝到隔离位置。令隔离服务的 `AGENTQUANT_DB` 指向其中的 `jobs.sqlite3`，`AGENTQUANT_DATA_ROOT` 指向 `datasets`，然后核对旧任务、冻结回执和数据摘要。沙箱镜像由运维另行保存并按冻结记录中的镜像 ID 核验。生产备份周期、恢复目标、告警规则及负载门槛使用已批准的运维配置。
+
+正式赛务配置中的 `max_worker_attempts` 固定每次运行允许的认领次数。成交规则的 `cost_schedule` 按执行日选择生效费用及滑点，`money_decimals` 和 `rounding` 固定现金与费用口径。默认值仅用于人工样例。
+
+需要临时下载地址时，先通过 `POST /api/v1/download-links` 提交文件的 `kind`（`dataset`、`strategy` 或 `report_attachment`）及 `id`。返回地址绑定申请会话，五分钟有效。下载时重新检查资源授权。旧的按会话授权下载接口继续适用。

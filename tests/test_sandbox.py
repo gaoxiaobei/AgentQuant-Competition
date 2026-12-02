@@ -37,12 +37,14 @@ def test_archive_runs_in_sandbox_after_smoke_and_freeze(tmp_path, sign_in, monke
             "daily_validation_limit": 10, "quant_weight_bps": 7000,
         }).raise_for_status()
         archive = strategy_archive("""
+import importlib.util
 import os
 import pathlib
 
 def initialize(context):
     assert os.getuid() == 65534
     assert not pathlib.Path("/workspace").exists()
+    assert importlib.util.find_spec("agentquant.jobs") is None
     assert not os.environ.get("AGENTQUANT_DB")
     assert not os.environ.get("HTTPS_PROXY")
     assert set(os.listdir("/sys/class/net")) <= {"lo"}

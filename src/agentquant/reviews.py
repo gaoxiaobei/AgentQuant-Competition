@@ -13,7 +13,7 @@ from fastapi import APIRouter, Query, Request, Response
 from fastapi.concurrency import run_in_threadpool
 from pydantic import Field, StringConstraints, model_validator
 
-from .accounts import Authenticated, require_role, require_team
+from .accounts import Authenticated, Session, require_role, require_team
 from .competition import COMPETITION_ID, audit, batch_published, ensure_competition, latest_batch, read_settings
 from .contracts import EvaluationResult, Title
 from .http import ApiError, Store
@@ -254,25 +254,36 @@ async def upload_attachment(
     return await run_in_threadpool(store_attachment, jobs, team, name, bytes(buffer))
 
 
+def authorized_attachment(db: Connection, attachment_id: UUID, current: Session) -> Row:
+    identity = current.identity
+    attachment = db.execute(
+        """SELECT id, team_id, name FROM report_attachments WHERE id = ?""",
+        (str(attachment_id),),
+    ).fetchone()
+    if attachment is None:
+        raise ApiError(404, "REPORT_ATTACHMENT_NOT_FOUND", "该附件不存在")
+    allowed = identity.role == "organizer" or str(identity.team_id) == attachment["team_id"]
+    if not allowed and identity.role == "reviewer":
+        allowed = db.execute(
+            """SELECT 1 FROM report_attachment_links l JOIN review_assignments a ON l.report_id = a.report_id
+               WHERE l.attachment_id = ? AND a.reviewer_id = ?""",
+            (str(attachment_id), str(identity.id)),
+        ).fetchone() is not None
+    if not allowed:
+        raise ApiError(404, "REPORT_ATTACHMENT_NOT_FOUND", "该附件不存在")
+    return attachment
+
+
 @router.get("/report-attachments/{attachment_id}/download", operation_id="downloadReportAttachment",
             response_class=Response, responses={200: {"content": {"application/octet-stream": {}}}})
 def download_attachment(attachment_id: UUID, current: Authenticated, jobs: Store) -> Response:
-    identity = current.identity
     with jobs.connect() as db:
-        attachment = db.execute("SELECT * FROM report_attachments WHERE id = ?", (str(attachment_id),)).fetchone()
-        if attachment is None:
-            raise ApiError(404, "REPORT_ATTACHMENT_NOT_FOUND", "该附件不存在")
-        allowed = identity.role == "organizer" or str(identity.team_id) == attachment["team_id"]
-        if not allowed and identity.role == "reviewer":
-            allowed = db.execute(
-                """SELECT 1 FROM report_attachment_links l JOIN review_assignments a ON l.report_id = a.report_id
-                   WHERE l.attachment_id = ? AND a.reviewer_id = ?""",
-                (str(attachment_id), str(identity.id)),
-            ).fetchone() is not None
-        if not allowed:
-            raise ApiError(404, "REPORT_ATTACHMENT_NOT_FOUND", "该附件不存在")
+        attachment = authorized_attachment(db, attachment_id, current)
+        content = db.execute(
+            "SELECT content FROM report_attachments WHERE id = ?", (str(attachment_id),),
+        ).fetchone()["content"]
     return Response(
-        attachment["content"], media_type="application/octet-stream",
+        content, media_type="application/octet-stream",
         headers={
             "Content-Disposition": "attachment; filename*=UTF-8''" + quote(attachment["name"], safe=""),
             "Cache-Control": "private, no-store",

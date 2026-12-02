@@ -65,3 +65,26 @@ def test_concurrent_replays_enqueue_once(tmp_path: Path) -> None:
     assert len({run.id for run in runs}) == 1
     assert run_once(jobs)
     assert not run_once(jobs)
+
+
+def test_captain_transfer_changes_final_selection_permission(tmp_path: Path, sign_in) -> None:
+    app = create_app(tmp_path / "jobs.sqlite3", allow_demo=False)
+    with TestClient(app) as captain, TestClient(app) as member:
+        captain_identity = sign_in(captain, "captain")
+        member_identity = sign_in(member, "member")
+        team = captain.post("/api/v1/teams", json={"name": "Team"}).raise_for_status().json()
+        member.post("/api/v1/teams/join", json={"invite_code": team["invite_code"]}).raise_for_status()
+        transfer = f"/api/v1/teams/{team['id']}/captain"
+        assert member.put(transfer, json={"member_id": member_identity["id"]}).status_code == 403
+        assert captain.put(transfer, json={"member_id": str(uuid4())}).status_code == 404
+        members = captain.put(transfer, json={"member_id": member_identity["id"]}).raise_for_status().json()["members"]
+        assert [(item["id"], item["captain"]) for item in members] == [
+            (member_identity["id"], True), (captain_identity["id"], False),
+        ]
+        submission = captain.post("/api/v1/submissions", json={
+            "name": "Cash", "source": {"kind": "baseline", "baseline_id": "cash"},
+        }).raise_for_status().json()
+        selection = {"submission_id": submission["id"], "revision": 0}
+        path = "/api/v1/competitions/track-2/final-selection"
+        assert captain.put(path, json=selection).status_code == 403
+        assert member.put(path, json=selection).status_code == 200

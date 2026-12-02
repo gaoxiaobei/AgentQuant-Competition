@@ -5,6 +5,8 @@ import hashlib
 import hmac
 import secrets
 from dataclasses import dataclass
+from datetime import UTC, datetime
+from sqlite3 import Connection
 from time import time
 from typing import Annotated, Literal
 from uuid import UUID, uuid4
@@ -75,6 +77,19 @@ class JoinTeam(Contract):
     invite_code: Token
 
 
+class CaptainTransfer(Contract):
+    member_id: UUID
+
+
+class RegistrationInvite(Contract):
+    role: Role
+
+
+class IssuedInvite(RegistrationInvite):
+    invite_code: str
+    expires_at: datetime
+
+
 class Member(Contract):
     id: UUID
     username: str
@@ -121,10 +136,15 @@ def initialize(jobs: JobStore) -> None:
 
 
 def issue_invite(jobs: JobStore, role: Role) -> str:
+    return create_invite(jobs, role).invite_code
+
+
+def create_invite(jobs: JobStore, role: Role) -> IssuedInvite:
     token = secrets.token_urlsafe(32)
+    expires_at = time() + 86400
     with jobs.connect() as db:
-        db.execute("INSERT INTO invites VALUES (?, ?, ?)", (digest(token), role, time() + 86400))
-    return token
+        db.execute("INSERT INTO invites VALUES (?, ?, ?)", (digest(token), role, expires_at))
+    return IssuedInvite(role=role, invite_code=token, expires_at=datetime.fromtimestamp(expires_at, UTC))
 
 
 def session(
@@ -292,6 +312,35 @@ def get_team(team_id: UUID, current: Authenticated, jobs: Store) -> Team:
         raise ApiError(404, "TEAM_NOT_FOUND", "该队伍不存在")
     with jobs.connect() as db:
         return read_team(db, str(team_id))
+
+
+@router.post("/admin/invites", status_code=201, operation_id="issueRegistrationInvite")
+def organizer_invite(data: RegistrationInvite, current: Authenticated, jobs: Store) -> IssuedInvite:
+    require_role(current, "organizer")
+    return create_invite(jobs, data.role)
+
+
+def require_captain(db: Connection, team_id: str, user_id: UUID) -> None:
+    if not db.execute(
+        "SELECT 1 FROM team_members WHERE team_id = ? AND user_id = ? AND captain = 1",
+        (team_id, str(user_id)),
+    ).fetchone():
+        raise ApiError(403, "CAPTAIN_REQUIRED", "仅队长可执行此操作")
+
+
+@router.put("/teams/{team_id}/captain", operation_id="transferCaptain")
+def transfer_captain(team_id: UUID, data: CaptainTransfer, current: Authenticated, jobs: Store) -> Team:
+    team = require_team(current)
+    if team != str(team_id):
+        raise ApiError(404, "TEAM_NOT_FOUND", "该队伍不存在")
+    with jobs.transaction() as db:
+        require_captain(db, team, current.identity.id)
+        if not db.execute(
+            "SELECT 1 FROM team_members WHERE team_id = ? AND user_id = ?", (team, str(data.member_id)),
+        ).fetchone():
+            raise ApiError(404, "TEAM_MEMBER_NOT_FOUND", "该队员不存在")
+        db.execute("UPDATE team_members SET captain = (user_id = ?) WHERE team_id = ?", (str(data.member_id), team))
+        return read_team(db, team)
 
 
 def main() -> None:

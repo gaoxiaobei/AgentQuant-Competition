@@ -9,7 +9,7 @@ from uuid import UUID, uuid4
 from fastapi import APIRouter, Request, Response
 from pydantic import AwareDatetime, Field, model_validator
 
-from .accounts import Authenticated, require_role, require_team
+from .accounts import Authenticated, require_captain, require_role, require_team
 from .contracts import ArchiveSource, CatalogEntry, EvaluationResult, Run, RunSpec, Submission
 from .datasets import DatasetId, demo_factor_package, load_manifest, published_manifests, read_object
 from .demo import load_dataset
@@ -34,11 +34,15 @@ CREATE TABLE IF NOT EXISTS competition_settings (
 CREATE TABLE IF NOT EXISTS final_selections (
     team_id TEXT PRIMARY KEY REFERENCES teams(id),
     submission_id TEXT NOT NULL REFERENCES submissions(id),
-    revision INTEGER NOT NULL
+    revision INTEGER NOT NULL,
+    archive_runtime TEXT
 );
 CREATE TABLE IF NOT EXISTS freeze_records (
     team_id TEXT PRIMARY KEY REFERENCES teams(id),
     receipt TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS freeze_missing (
+    team_id TEXT PRIMARY KEY REFERENCES teams(id)
 );
 CREATE TABLE IF NOT EXISTS official_batches (
     id TEXT PRIMARY KEY,
@@ -122,6 +126,7 @@ class FreezeReceipt(Selection):
 class FreezeSummary(Contract):
     frozen_at: datetime
     entries: int
+    missing_selection: tuple[UUID, ...] = ()
 
 
 class OfficialRun(Contract):
@@ -145,6 +150,10 @@ class RetryInput(Contract):
 def initialize(jobs: JobStore) -> None:
     with jobs.connect() as db:
         db.executescript(SCHEMA)
+    with jobs.transaction() as db:
+        columns = {row["name"] for row in db.execute("PRAGMA table_info(final_selections)")}
+        if "archive_runtime" not in columns:
+            db.execute("ALTER TABLE final_selections ADD COLUMN archive_runtime TEXT")
 
 
 def audit(db: Connection, actor_id: UUID, action: str, resource: str, now: datetime, detail: str = "") -> None:
@@ -281,7 +290,7 @@ def get_selection(competition_id: str, current: Authenticated, jobs: Store) -> S
     ensure_competition(competition_id)
     team_id = require_team(current)
     with jobs.connect() as db:
-        row = db.execute("SELECT * FROM final_selections WHERE team_id = ?", (team_id,)).fetchone()
+        row = db.execute("SELECT team_id, submission_id, revision FROM final_selections WHERE team_id = ?", (team_id,)).fetchone()
     if row is None:
         raise ApiError(404, "SELECTION_NOT_FOUND", "本队尚未选择最终版本")
     return Selection.model_validate(dict(row))
@@ -304,9 +313,8 @@ def set_selection(competition_id: str, data: SelectionInput, current: Authentica
                   request: Request, jobs: Store) -> Selection:
     ensure_competition(competition_id)
     team_id = require_team(current)
-    if not current.identity.captain:
-        raise ApiError(403, "CAPTAIN_REQUIRED", "仅队长可选择最终版本")
     with jobs.transaction() as db:
+        require_captain(db, team_id, current.identity.id)
         now = request.app.state.clock()
         check_validation(db, team_id, now)
         submission = db.execute(
@@ -315,18 +323,29 @@ def set_selection(competition_id: str, data: SelectionInput, current: Authentica
         if submission is None:
             raise ApiError(404, "SUBMISSION_NOT_FOUND", "该提交不存在")
         selected = Submission.model_validate_json(submission["record"])
-        if isinstance(selected.source, ArchiveSource):
+        archive = (
             ready_archive(db, selected, team_id, request.app.state.sandbox)
+            if isinstance(selected.source, ArchiveSource) else None
+        )
         row = db.execute("SELECT revision FROM final_selections WHERE team_id = ?", (team_id,)).fetchone()
         revision = row["revision"] if row else 0
         if revision != data.revision:
             raise ApiError(409, "SELECTION_CONFLICT", "选择已更新，请重新读取版本")
         db.execute(
-            """INSERT INTO final_selections VALUES (?, ?, ?)
-               ON CONFLICT(team_id) DO UPDATE SET submission_id = excluded.submission_id, revision = excluded.revision""",
-            (team_id, str(data.submission_id), revision + 1),
+            """INSERT INTO final_selections (team_id, submission_id, revision, archive_runtime)
+               VALUES (?, ?, ?, ?) ON CONFLICT(team_id) DO UPDATE SET submission_id = excluded.submission_id,
+               revision = excluded.revision, archive_runtime = excluded.archive_runtime""",
+            (team_id, str(data.submission_id), revision + 1, archive.model_dump_json() if archive else None),
         )
         return Selection(team_id=team_id, submission_id=data.submission_id, revision=revision + 1)
+
+
+def freeze_summary(db: Connection, frozen_at: datetime | str) -> FreezeSummary:
+    entries = db.execute("SELECT count(*) FROM freeze_records").fetchone()[0]
+    missing = db.execute(
+        "SELECT team_id FROM freeze_missing ORDER BY team_id",
+    )
+    return FreezeSummary(frozen_at=frozen_at, entries=entries, missing_selection=tuple(row["team_id"] for row in missing))
 
 
 @router.post("/admin/competitions/{competition_id}/freeze", operation_id="freezeCompetition")
@@ -336,8 +355,7 @@ def freeze(competition_id: str, current: Authenticated, request: Request, jobs: 
     with jobs.transaction() as db:
         settings, frozen = read_settings(db)
         if frozen:
-            count = db.execute("SELECT count(*) FROM freeze_records").fetchone()[0]
-            return FreezeSummary(frozen_at=frozen, entries=count)
+            return freeze_summary(db, frozen)
         now = request.app.state.clock()
         if not settings or now < settings.validation_deadline:
             raise ApiError(409, "FREEZE_NOT_DUE", "验证截止前无法封榜")
@@ -350,7 +368,9 @@ def freeze(competition_id: str, current: Authenticated, request: Request, jobs: 
             baseline = None
             archive = None
             if isinstance(submission.source, ArchiveSource):
-                archive = ready_archive(db, submission, row["team_id"], request.app.state.sandbox)
+                if not row["archive_runtime"]:
+                    raise ApiError(409, "STRATEGY_SMOKE_TEST_REQUIRED", "最终提交缺少已验证的运行环境")
+                archive = ArchiveRuntime.model_validate_json(row["archive_runtime"])
             else:
                 baseline = submission.source.baseline_id
             receipt = FreezeReceipt(
@@ -360,9 +380,10 @@ def freeze(competition_id: str, current: Authenticated, request: Request, jobs: 
                 trading_rules=settings.trading_rules, quant_weight_bps=settings.quant_weight_bps,
             )
             db.execute("INSERT INTO freeze_records VALUES (?, ?)", (row["team_id"], receipt.model_dump_json()))
+        db.execute("INSERT INTO freeze_missing SELECT id FROM teams WHERE id NOT IN (SELECT team_id FROM freeze_records)")
         db.execute("UPDATE competition_settings SET frozen_at = ? WHERE id = 1", (now.isoformat(),))
         audit(db, organizer.id, "freeze", competition_id, now, str(len(rows)))
-        return FreezeSummary(frozen_at=now, entries=len(rows))
+        return freeze_summary(db, now)
 
 
 @router.get("/competitions/{competition_id}/freeze-receipt", operation_id="getFreezeReceipt")

@@ -7,7 +7,7 @@ from uuid import UUID
 
 from pydantic import Field, StringConstraints
 
-from .sdk import Contract
+from .sdk import Contract, Decision, Position
 
 Identifier = Annotated[str, StringConstraints(min_length=1, max_length=64)]
 Title = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=80)]
@@ -81,10 +81,39 @@ class TradePage(Contract):
     items: tuple[Trade, ...]
 
 
+ShortfallReason = Literal[
+    "CORPORATE_ACTION", "SUSPENDED", "OUTSIDE_UNIVERSE", "DIRECTION_BLOCKED", "PRICE_LIMIT",
+    "OPEN_UNAVAILABLE", "ORDER_LIMIT", "POSITION_LIMIT", "LOT_SIZE", "INSUFFICIENT_CASH",
+    "INSUFFICIENT_SHARES",
+]
+
+
+class OrderShortfall(Contract):
+    trading_date: date
+    asset_id: str
+    side: Literal["BUY", "SELL"]
+    shares: int
+    reason: ShortfallReason
+
+
+class AccountDay(Contract):
+    trading_date: date
+    cash: Decimal
+    positions: tuple[Position, ...]
+
+
+class DecisionDay(Contract):
+    trading_date: date
+    decision: Decision
+
+
 class EvaluationResult(Contract):
     metrics: Metrics
     equity: tuple[EquityPoint, ...]
     trades: tuple[Trade, ...]
+    order_shortfalls: tuple[OrderShortfall, ...] = ()
+    accounts: tuple[AccountDay, ...] = ()
+    decisions: tuple[DecisionDay, ...] = ()
 
 
 class RunError(Contract):

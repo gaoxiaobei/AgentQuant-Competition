@@ -4358,6 +4358,34 @@
   },
   "components": {
     "schemas": {
+      "AccountDay": {
+        "properties": {
+          "trading_date": {
+            "type": "string",
+            "format": "date",
+            "title": "Trading Date"
+          },
+          "cash": {
+            "type": "string",
+            "title": "Cash"
+          },
+          "positions": {
+            "items": {
+              "$ref": "#/components/schemas/Position"
+            },
+            "type": "array",
+            "title": "Positions"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "trading_date",
+          "cash",
+          "positions"
+        ],
+        "title": "AccountDay"
+      },
       "ArchiveSource": {
         "properties": {
           "kind": {
@@ -4690,6 +4718,40 @@
         ],
         "title": "CreatedTeam"
       },
+      "DecisionDay": {
+        "properties": {
+          "trading_date": {
+            "type": "string",
+            "format": "date",
+            "title": "Trading Date"
+          },
+          "decision": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Keep"
+              },
+              {
+                "$ref": "#/components/schemas/Target"
+              }
+            ],
+            "title": "Decision",
+            "discriminator": {
+              "propertyName": "action",
+              "mapping": {
+                "KEEP": "#/components/schemas/Keep",
+                "TARGET": "#/components/schemas/Target"
+              }
+            }
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "trading_date",
+          "decision"
+        ],
+        "title": "DecisionDay"
+      },
       "EquityPoint": {
         "properties": {
           "trading_date": {
@@ -4753,6 +4815,30 @@
             },
             "type": "array",
             "title": "Trades"
+          },
+          "order_shortfalls": {
+            "items": {
+              "$ref": "#/components/schemas/OrderShortfall"
+            },
+            "type": "array",
+            "title": "Order Shortfalls",
+            "default": []
+          },
+          "accounts": {
+            "items": {
+              "$ref": "#/components/schemas/AccountDay"
+            },
+            "type": "array",
+            "title": "Accounts",
+            "default": []
+          },
+          "decisions": {
+            "items": {
+              "$ref": "#/components/schemas/DecisionDay"
+            },
+            "type": "array",
+            "title": "Decisions",
+            "default": []
           }
         },
         "additionalProperties": false,
@@ -4982,6 +5068,19 @@
         ],
         "title": "JoinTeam"
       },
+      "Keep": {
+        "properties": {
+          "action": {
+            "type": "string",
+            "const": "KEEP",
+            "title": "Action",
+            "default": "KEEP"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "Keep"
+      },
       "Leaderboard": {
         "properties": {
           "competition_id": {
@@ -5200,6 +5299,82 @@
           "run"
         ],
         "title": "OfficialRun"
+      },
+      "OrderShortfall": {
+        "properties": {
+          "trading_date": {
+            "type": "string",
+            "format": "date",
+            "title": "Trading Date"
+          },
+          "asset_id": {
+            "type": "string",
+            "title": "Asset Id"
+          },
+          "side": {
+            "type": "string",
+            "enum": [
+              "BUY",
+              "SELL"
+            ],
+            "title": "Side"
+          },
+          "shares": {
+            "type": "integer",
+            "title": "Shares"
+          },
+          "reason": {
+            "type": "string",
+            "enum": [
+              "CORPORATE_ACTION",
+              "SUSPENDED",
+              "OUTSIDE_UNIVERSE",
+              "DIRECTION_BLOCKED",
+              "PRICE_LIMIT",
+              "OPEN_UNAVAILABLE",
+              "ORDER_LIMIT",
+              "POSITION_LIMIT",
+              "LOT_SIZE",
+              "INSUFFICIENT_CASH",
+              "INSUFFICIENT_SHARES"
+            ],
+            "title": "Reason"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "trading_date",
+          "asset_id",
+          "side",
+          "shares",
+          "reason"
+        ],
+        "title": "OrderShortfall"
+      },
+      "Position": {
+        "properties": {
+          "asset_id": {
+            "type": "string",
+            "title": "Asset Id"
+          },
+          "shares": {
+            "type": "integer",
+            "title": "Shares"
+          },
+          "sellable_shares": {
+            "type": "integer",
+            "title": "Sellable Shares"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "asset_id",
+          "shares",
+          "sellable_shares"
+        ],
+        "title": "Position"
       },
       "Register": {
         "properties": {
@@ -5697,6 +5872,29 @@
         ],
         "title": "Submission"
       },
+      "Target": {
+        "properties": {
+          "action": {
+            "type": "string",
+            "const": "TARGET",
+            "title": "Action",
+            "default": "TARGET"
+          },
+          "weights": {
+            "items": {
+              "$ref": "#/components/schemas/Weight"
+            },
+            "type": "array",
+            "title": "Weights"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "weights"
+        ],
+        "title": "Target"
+      },
       "Team": {
         "properties": {
           "id": {
@@ -5964,6 +6162,27 @@
           "type"
         ],
         "title": "ValidationError"
+      },
+      "Weight": {
+        "properties": {
+          "asset_id": {
+            "type": "string",
+            "title": "Asset Id"
+          },
+          "weight_bps": {
+            "type": "integer",
+            "maximum": 10000.0,
+            "minimum": 1.0,
+            "title": "Weight Bps"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "asset_id",
+          "weight_bps"
+        ],
+        "title": "Weight"
       }
     },
     "securitySchemes": {

@@ -691,6 +691,18 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** AccountDay */
+        AccountDay: {
+            /**
+             * Trading Date
+             * Format: date
+             */
+            trading_date: string;
+            /** Cash */
+            cash: string;
+            /** Positions */
+            positions: components["schemas"]["Position"][];
+        };
         /** ArchiveSource */
         ArchiveSource: {
             /**
@@ -836,6 +848,16 @@ export interface components {
             /** Invite Code */
             invite_code: string;
         };
+        /** DecisionDay */
+        DecisionDay: {
+            /**
+             * Trading Date
+             * Format: date
+             */
+            trading_date: string;
+            /** Decision */
+            decision: components["schemas"]["Keep"] | components["schemas"]["Target"];
+        };
         /** EquityPoint */
         EquityPoint: {
             /**
@@ -865,6 +887,21 @@ export interface components {
             equity: components["schemas"]["EquityPoint"][];
             /** Trades */
             trades: components["schemas"]["Trade"][];
+            /**
+             * Order Shortfalls
+             * @default []
+             */
+            order_shortfalls: components["schemas"]["OrderShortfall"][];
+            /**
+             * Accounts
+             * @default []
+             */
+            accounts: components["schemas"]["AccountDay"][];
+            /**
+             * Decisions
+             * @default []
+             */
+            decisions: components["schemas"]["DecisionDay"][];
         };
         /** ExclusionDecision */
         ExclusionDecision: {
@@ -971,6 +1008,14 @@ export interface components {
             /** Invite Code */
             invite_code: string;
         };
+        /** Keep */
+        Keep: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            action: "KEEP";
+        };
         /** Leaderboard */
         Leaderboard: {
             /**
@@ -1076,6 +1121,37 @@ export interface components {
             /** Attempt */
             attempt: number;
             run: components["schemas"]["Run"];
+        };
+        /** OrderShortfall */
+        OrderShortfall: {
+            /**
+             * Trading Date
+             * Format: date
+             */
+            trading_date: string;
+            /** Asset Id */
+            asset_id: string;
+            /**
+             * Side
+             * @enum {string}
+             */
+            side: "BUY" | "SELL";
+            /** Shares */
+            shares: number;
+            /**
+             * Reason
+             * @enum {string}
+             */
+            reason: "CORPORATE_ACTION" | "SUSPENDED" | "OUTSIDE_UNIVERSE" | "DIRECTION_BLOCKED" | "PRICE_LIMIT" | "OPEN_UNAVAILABLE" | "ORDER_LIMIT" | "POSITION_LIMIT" | "LOT_SIZE" | "INSUFFICIENT_CASH" | "INSUFFICIENT_SHARES";
+        };
+        /** Position */
+        Position: {
+            /** Asset Id */
+            asset_id: string;
+            /** Shares */
+            shares: number;
+            /** Sellable Shares */
+            sellable_shares: number;
         };
         /** Register */
         Register: {
@@ -1279,6 +1355,16 @@ export interface components {
             /** Artifact Sha256 */
             artifact_sha256?: string | null;
         };
+        /** Target */
+        Target: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            action: "TARGET";
+            /** Weights */
+            weights: components["schemas"]["Weight"][];
+        };
         /** Team */
         Team: {
             /**
@@ -1386,6 +1472,13 @@ export interface components {
             input?: unknown;
             /** Context */
             ctx?: Record<string, never>;
+        };
+        /** Weight */
+        Weight: {
+            /** Asset Id */
+            asset_id: string;
+            /** Weight Bps */
+            weight_bps: number;
         };
     };
     responses: never;

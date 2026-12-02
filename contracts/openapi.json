@@ -6271,6 +6271,13 @@
             "minimum": 1.0,
             "title": "Daily Validation Limit"
           },
+          "max_worker_attempts": {
+            "type": "integer",
+            "maximum": 10.0,
+            "minimum": 1.0,
+            "title": "Max Worker Attempts",
+            "default": 2
+          },
           "quant_weight_bps": {
             "type": "integer",
             "exclusiveMaximum": 10000.0,
@@ -6379,6 +6386,13 @@
             "maximum": 1000.0,
             "minimum": 1.0,
             "title": "Daily Validation Limit"
+          },
+          "max_worker_attempts": {
+            "type": "integer",
+            "maximum": 10.0,
+            "minimum": 1.0,
+            "title": "Max Worker Attempts",
+            "default": 2
           },
           "quant_weight_bps": {
             "type": "integer",
@@ -6681,6 +6695,48 @@
         ],
         "title": "DecisionDay"
       },
+      "EffectiveCosts": {
+        "properties": {
+          "fee_bps": {
+            "type": "integer",
+            "exclusiveMaximum": 10000.0,
+            "minimum": 0.0,
+            "title": "Fee Bps"
+          },
+          "sell_fee_bps": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "exclusiveMaximum": 10000.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sell Fee Bps"
+          },
+          "slippage_bps": {
+            "type": "integer",
+            "exclusiveMaximum": 10000.0,
+            "minimum": 0.0,
+            "title": "Slippage Bps",
+            "default": 0
+          },
+          "effective_date": {
+            "type": "string",
+            "format": "date",
+            "title": "Effective Date"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "fee_bps",
+          "effective_date"
+        ],
+        "title": "EffectiveCosts"
+      },
       "EquityPoint": {
         "properties": {
           "trading_date": {
@@ -6919,6 +6975,11 @@
             "type": "string",
             "title": "Scoring Version",
             "default": "demo-score-v1"
+          },
+          "max_worker_attempts": {
+            "type": "integer",
+            "title": "Max Worker Attempts",
+            "default": 2
           },
           "seed": {
             "type": "integer",
@@ -7825,6 +7886,32 @@
       },
       "Rules-Input": {
         "properties": {
+          "fee_bps": {
+            "type": "integer",
+            "exclusiveMaximum": 10000.0,
+            "minimum": 0.0,
+            "title": "Fee Bps"
+          },
+          "sell_fee_bps": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "exclusiveMaximum": 10000.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sell Fee Bps"
+          },
+          "slippage_bps": {
+            "type": "integer",
+            "exclusiveMaximum": 10000.0,
+            "minimum": 0.0,
+            "title": "Slippage Bps",
+            "default": 0
+          },
           "version": {
             "type": "string",
             "title": "Version"
@@ -7841,36 +7928,10 @@
             ],
             "title": "Initial Cash"
           },
-          "fee_bps": {
-            "type": "integer",
-            "exclusiveMaximum": 10000.0,
-            "minimum": 0.0,
-            "title": "Fee Bps"
-          },
           "lot_size": {
             "type": "integer",
             "exclusiveMinimum": 0.0,
             "title": "Lot Size"
-          },
-          "sell_fee_bps": {
-            "anyOf": [
-              {
-                "type": "integer",
-                "exclusiveMaximum": 10000.0,
-                "minimum": 0.0
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Sell Fee Bps"
-          },
-          "slippage_bps": {
-            "type": "integer",
-            "exclusiveMaximum": 10000.0,
-            "minimum": 0.0,
-            "title": "Slippage Bps",
-            "default": 0
           },
           "max_weight_bps": {
             "type": "integer",
@@ -7907,20 +7968,71 @@
             "type": "boolean",
             "title": "Allow Odd Lot Sale",
             "default": true
+          },
+          "money_decimals": {
+            "type": "integer",
+            "maximum": 6.0,
+            "minimum": 0.0,
+            "title": "Money Decimals",
+            "default": 2
+          },
+          "rounding": {
+            "type": "string",
+            "enum": [
+              "ROUND_HALF_UP",
+              "ROUND_HALF_EVEN",
+              "ROUND_DOWN"
+            ],
+            "title": "Rounding",
+            "default": "ROUND_HALF_UP"
+          },
+          "cost_schedule": {
+            "items": {
+              "$ref": "#/components/schemas/EffectiveCosts"
+            },
+            "type": "array",
+            "title": "Cost Schedule",
+            "default": []
           }
         },
         "additionalProperties": false,
         "type": "object",
         "required": [
+          "fee_bps",
           "version",
           "initial_cash",
-          "fee_bps",
           "lot_size"
         ],
         "title": "Rules"
       },
       "Rules-Output": {
         "properties": {
+          "fee_bps": {
+            "type": "integer",
+            "exclusiveMaximum": 10000.0,
+            "minimum": 0.0,
+            "title": "Fee Bps"
+          },
+          "sell_fee_bps": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "exclusiveMaximum": 10000.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sell Fee Bps"
+          },
+          "slippage_bps": {
+            "type": "integer",
+            "exclusiveMaximum": 10000.0,
+            "minimum": 0.0,
+            "title": "Slippage Bps",
+            "default": 0
+          },
           "version": {
             "type": "string",
             "title": "Version"
@@ -7929,36 +8041,10 @@
             "type": "string",
             "title": "Initial Cash"
           },
-          "fee_bps": {
-            "type": "integer",
-            "exclusiveMaximum": 10000.0,
-            "minimum": 0.0,
-            "title": "Fee Bps"
-          },
           "lot_size": {
             "type": "integer",
             "exclusiveMinimum": 0.0,
             "title": "Lot Size"
-          },
-          "sell_fee_bps": {
-            "anyOf": [
-              {
-                "type": "integer",
-                "exclusiveMaximum": 10000.0,
-                "minimum": 0.0
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Sell Fee Bps"
-          },
-          "slippage_bps": {
-            "type": "integer",
-            "exclusiveMaximum": 10000.0,
-            "minimum": 0.0,
-            "title": "Slippage Bps",
-            "default": 0
           },
           "max_weight_bps": {
             "type": "integer",
@@ -7995,14 +8081,39 @@
             "type": "boolean",
             "title": "Allow Odd Lot Sale",
             "default": true
+          },
+          "money_decimals": {
+            "type": "integer",
+            "maximum": 6.0,
+            "minimum": 0.0,
+            "title": "Money Decimals",
+            "default": 2
+          },
+          "rounding": {
+            "type": "string",
+            "enum": [
+              "ROUND_HALF_UP",
+              "ROUND_HALF_EVEN",
+              "ROUND_DOWN"
+            ],
+            "title": "Rounding",
+            "default": "ROUND_HALF_UP"
+          },
+          "cost_schedule": {
+            "items": {
+              "$ref": "#/components/schemas/EffectiveCosts"
+            },
+            "type": "array",
+            "title": "Cost Schedule",
+            "default": []
           }
         },
         "additionalProperties": false,
         "type": "object",
         "required": [
+          "fee_bps",
           "version",
           "initial_cash",
-          "fee_bps",
           "lot_size"
         ],
         "title": "Rules"

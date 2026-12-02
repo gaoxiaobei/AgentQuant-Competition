@@ -141,7 +141,7 @@ async def put_content(upload_id: UUID, request: Request, current: Authenticated,
     return Response(status_code=204)
 
 
-def validate_archive(content: bytes) -> None:
+def validate_archive(content: bytes, *, require_manifest: bool = False) -> None:
     try:
         with zipfile.ZipFile(io.BytesIO(content)) as archive:
             members = archive.infolist()
@@ -174,7 +174,7 @@ def validate_archive(content: bytes) -> None:
             names = {item.filename for item in members if not item.is_dir()}
             if MANIFEST in names:
                 read_manifest(archive)
-            elif ENTRYPOINT not in names:
+            elif require_manifest or ENTRYPOINT not in names:
                 raise ValueError("missing strategy entrypoint")
             if archive.testzip():
                 raise ValueError("invalid archive CRC")
@@ -198,7 +198,7 @@ def complete(upload_id: UUID, key: IdempotencyKey, current: Authenticated, reque
             check_validation(db, team_id, now)
             if row["content"] is None:
                 raise ApiError(409, "UPLOAD_CONTENT_REQUIRED", "请先上传策略包")
-            validate_archive(row["content"])
+            validate_archive(row["content"], require_manifest=request.app.state.sandbox is not None)
             row = db.execute(
                 "UPDATE uploads SET completed_at = ? WHERE id = ? RETURNING *", (now.isoformat(), str(upload_id)),
             ).fetchone()

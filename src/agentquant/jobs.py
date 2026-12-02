@@ -165,7 +165,7 @@ class JobStore:
         authorize: Callable[[sqlite3.Connection, datetime], None] | None = None,
         sandbox: SandboxSettings | None = None, smoke: bool = False,
         dataset_sha256: str | None = None,
-        resolve_rules: Callable[[sqlite3.Connection], Rules | None] | None = None,
+        resolve_policy: Callable[[sqlite3.Connection], tuple[Rules | None, int]] | None = None,
     ) -> Run | None:
         with self.transaction() as db:
             previous = db.execute(
@@ -184,7 +184,7 @@ class JobStore:
             if row is None:
                 return None
             submission = Submission.model_validate_json(row["record"])
-            rules = resolve_rules(db) if resolve_rules is not None else None
+            rules, max_attempts = resolve_policy(db) if resolve_policy is not None else (None, 2)
             archive = None
             baseline = None
             if isinstance(submission.source, ArchiveSource):
@@ -219,7 +219,7 @@ class JobStore:
                 run_id=uuid4(), submission_id=submission.id, dataset_id=data.dataset_id,
                 baseline_id=baseline, rules_version=rules.version if rules else rules_version,
                 archive=archive, kind="smoke" if smoke else "validation",
-                dataset_sha256=dataset_sha256, trading_rules=rules,
+                dataset_sha256=dataset_sha256, trading_rules=rules, max_attempts=max_attempts,
             )
             return enqueue(db, spec, team_id, key, now)
 
@@ -275,14 +275,14 @@ class JobStore:
             )
             db.execute(
                 """UPDATE runs SET status = 'FAILED', error = ?, lease_token = NULL, lease_until = NULL
-                   WHERE status = 'RUNNING' AND lease_until <= ? AND attempts >= 2""",
+                   WHERE status = 'RUNNING' AND lease_until <= ? AND attempts >= COALESCE(json_extract(spec, '$.max_attempts'), 2)""",
                 (expired.model_dump_json(), now),
             )
             row = db.execute(
                 """UPDATE runs SET status = 'RUNNING', lease_token = ?, lease_until = ?, attempts = attempts + 1
                    WHERE id = (
                        SELECT id FROM runs WHERE status = 'QUEUED'
-                           OR (status = 'RUNNING' AND lease_until <= ? AND attempts < 2)
+                           OR (status = 'RUNNING' AND lease_until <= ? AND attempts < COALESCE(json_extract(spec, '$.max_attempts'), 2))
                        ORDER BY created_at, id LIMIT 1
                    ) RETURNING id, spec, attempts""",
                 (token, now + lease_seconds, now),
@@ -342,8 +342,8 @@ class JobStore:
             now = time()
             run = db.execute(
                 """UPDATE runs
-                   SET status = CASE WHEN ? AND attempts < 2 THEN 'QUEUED' ELSE ? END,
-                       result = ?, error = CASE WHEN ? AND attempts < 2 THEN NULL ELSE ? END,
+                   SET status = CASE WHEN ? AND attempts < COALESCE(json_extract(spec, '$.max_attempts'), 2) THEN 'QUEUED' ELSE ? END,
+                       result = ?, error = CASE WHEN ? AND attempts < COALESCE(json_extract(spec, '$.max_attempts'), 2) THEN NULL ELSE ? END,
                        lease_token = NULL, lease_until = NULL
                    WHERE id = ? AND status = 'RUNNING' AND lease_token = ? AND lease_until > ?
                    RETURNING attempts""",

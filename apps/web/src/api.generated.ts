@@ -1105,6 +1105,11 @@ export interface components {
             official_ready_at: string;
             /** Daily Validation Limit */
             daily_validation_limit: number;
+            /**
+             * Max Worker Attempts
+             * @default 2
+             */
+            max_worker_attempts: number;
             /** Quant Weight Bps */
             quant_weight_bps: number;
             trading_rules?: components["schemas"]["Rules-Input"] | null;
@@ -1137,6 +1142,11 @@ export interface components {
             official_ready_at: string;
             /** Daily Validation Limit */
             daily_validation_limit: number;
+            /**
+             * Max Worker Attempts
+             * @default 2
+             */
+            max_worker_attempts: number;
             /** Quant Weight Bps */
             quant_weight_bps: number;
             trading_rules?: components["schemas"]["Rules-Output"] | null;
@@ -1236,6 +1246,23 @@ export interface components {
             trading_date: string;
             /** Decision */
             decision: components["schemas"]["Keep"] | components["schemas"]["Target"];
+        };
+        /** EffectiveCosts */
+        EffectiveCosts: {
+            /** Fee Bps */
+            fee_bps: number;
+            /** Sell Fee Bps */
+            sell_fee_bps?: number | null;
+            /**
+             * Slippage Bps
+             * @default 0
+             */
+            slippage_bps: number;
+            /**
+             * Effective Date
+             * Format: date
+             */
+            effective_date: string;
         };
         /** EquityPoint */
         EquityPoint: {
@@ -1349,6 +1376,11 @@ export interface components {
              * @default demo-score-v1
              */
             scoring_version: string;
+            /**
+             * Max Worker Attempts
+             * @default 2
+             */
+            max_worker_attempts: number;
             /**
              * Seed
              * @default 0
@@ -1732,21 +1764,21 @@ export interface components {
         };
         /** Rules */
         "Rules-Input": {
+            /** Fee Bps */
+            fee_bps: number;
+            /** Sell Fee Bps */
+            sell_fee_bps?: number | null;
+            /**
+             * Slippage Bps
+             * @default 0
+             */
+            slippage_bps: number;
             /** Version */
             version: string;
             /** Initial Cash */
             initial_cash: number | string;
-            /** Fee Bps */
-            fee_bps: number;
             /** Lot Size */
             lot_size: number;
-            /** Sell Fee Bps */
-            sell_fee_bps?: number | null;
-            /**
-             * Slippage Bps
-             * @default 0
-             */
-            slippage_bps: number;
             /**
              * Max Weight Bps
              * @default 10000
@@ -1761,24 +1793,40 @@ export interface components {
              * @default true
              */
             allow_odd_lot_sale: boolean;
+            /**
+             * Money Decimals
+             * @default 2
+             */
+            money_decimals: number;
+            /**
+             * Rounding
+             * @default ROUND_HALF_UP
+             * @enum {string}
+             */
+            rounding: "ROUND_HALF_UP" | "ROUND_HALF_EVEN" | "ROUND_DOWN";
+            /**
+             * Cost Schedule
+             * @default []
+             */
+            cost_schedule: components["schemas"]["EffectiveCosts"][];
         };
         /** Rules */
         "Rules-Output": {
+            /** Fee Bps */
+            fee_bps: number;
+            /** Sell Fee Bps */
+            sell_fee_bps?: number | null;
+            /**
+             * Slippage Bps
+             * @default 0
+             */
+            slippage_bps: number;
             /** Version */
             version: string;
             /** Initial Cash */
             initial_cash: string;
-            /** Fee Bps */
-            fee_bps: number;
             /** Lot Size */
             lot_size: number;
-            /** Sell Fee Bps */
-            sell_fee_bps?: number | null;
-            /**
-             * Slippage Bps
-             * @default 0
-             */
-            slippage_bps: number;
             /**
              * Max Weight Bps
              * @default 10000
@@ -1793,6 +1841,22 @@ export interface components {
              * @default true
              */
             allow_odd_lot_sale: boolean;
+            /**
+             * Money Decimals
+             * @default 2
+             */
+            money_decimals: number;
+            /**
+             * Rounding
+             * @default ROUND_HALF_UP
+             * @enum {string}
+             */
+            rounding: "ROUND_HALF_UP" | "ROUND_HALF_EVEN" | "ROUND_DOWN";
+            /**
+             * Cost Schedule
+             * @default []
+             */
+            cost_schedule: components["schemas"]["EffectiveCosts"][];
         };
         /** Run */
         Run: {

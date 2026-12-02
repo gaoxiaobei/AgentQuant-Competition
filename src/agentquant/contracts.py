@@ -55,6 +55,7 @@ class RunSpec(Contract):
     dataset_sha256: str | None = None
     archive: ArchiveRuntime | None = None
     trading_rules: Rules | None = None
+    max_attempts: Annotated[int, Field(ge=1, le=10)] = 2
 
     @model_validator(mode="after")
     def check_source(self) -> "RunSpec":

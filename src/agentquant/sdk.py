@@ -25,6 +25,7 @@ class Position(Contract):
 
 
 class Snapshot(Contract):
+    schema_version: Literal["1"] = "1"
     trading_date: date
     decision_at: datetime
     factors: tuple[FactorRow, ...]
@@ -34,6 +35,7 @@ class Snapshot(Contract):
 
 
 class StrategyContext(Contract):
+    schema_version: Literal["1"] = "1"
     seed: int
 
 

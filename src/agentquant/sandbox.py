@@ -51,7 +51,10 @@ class IsolatedStrategy:
             selector.register(self.process.stdin, selectors.EVENT_WRITE)
             selector.register(self.process.stdout, selectors.EVENT_READ)
             while True:
-                events = selector.select(max(0, deadline - monotonic()))
+                remaining = deadline - monotonic()
+                if remaining <= 0:
+                    raise StrategyTimeout
+                events = selector.select(remaining)
                 if not events:
                     raise StrategyTimeout
                 for key, event in events:

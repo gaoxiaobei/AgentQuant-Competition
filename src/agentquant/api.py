@@ -130,7 +130,7 @@ def create_app(
             run = jobs.create_run(
                 CreateRun(submission_id=submission_id, dataset_id=DATASET_ID), key, RULES_VERSION, team,
                 authorize=lambda db, now: competition.check_validation(db, team, now, quota=True),
-                sandbox=request.app.state.sandbox, smoke=True, resolve_rules=competition.validation_rules,
+                sandbox=request.app.state.sandbox, smoke=True, resolve_policy=competition.validation_policy,
             )
         except ArchiveExecutionUnavailable:
             raise ApiError(409, "ARCHIVE_MANIFEST_REQUIRED", "冒烟检查需要通过校验并含清单的策略 ZIP") from None
@@ -165,7 +165,7 @@ def create_app(
         try:
             run = jobs.create_run(
                 data, key, RULES_VERSION, team, sandbox=request.app.state.sandbox,
-                dataset_sha256=dataset_sha256, resolve_rules=competition.validation_rules if team else None,
+                dataset_sha256=dataset_sha256, resolve_policy=competition.validation_policy if team else None,
                 authorize=lambda db, now: competition.check_validation(db, team, now, quota=True),
             )
         except IdempotencyConflict:

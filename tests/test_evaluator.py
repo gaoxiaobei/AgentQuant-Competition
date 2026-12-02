@@ -4,6 +4,7 @@ import pytest
 
 from agentquant.demo import RULES, load_dataset
 from agentquant.evaluator import Dataset, MarketDataError, StrategyDecisionError, evaluate
+from agentquant.trading_rules import Rules
 from agentquant.sdk import Keep, StrategyContext, Target, Weight
 
 
@@ -88,3 +89,19 @@ def test_snapshot_uses_factor_allowlist_and_records_accounts() -> None:
     assert len(result.decisions) == 3
     assert result.accounts[1].positions[0].sellable_shares == 0
     assert result.accounts[2].positions[0].sellable_shares == 5000
+
+
+def test_fee_schedule_is_selected_on_execution_date() -> None:
+    rules = Rules.model_validate({
+        **RULES.model_dump(), "cost_schedule": [
+            {"effective_date": "2026-01-07", "fee_bps": 15, "sell_fee_bps": 5},
+        ],
+    })
+    result = evaluate(load_dataset("synthetic-v1"), ScheduledStrategy(5000, 0), rules)
+    assert result.trades[0].fee == Decimal("10.20")
+    assert result.trades[1].fee == Decimal("26.00")
+
+
+def test_money_precision_controls_fee_rounding() -> None:
+    rules = Rules.model_validate({**RULES.model_dump(), "money_decimals": 3, "rounding": "ROUND_DOWN"})
+    assert rules.money(Decimal("0.0009")) == Decimal("0.000")

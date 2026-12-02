@@ -2,7 +2,7 @@
 
 from collections.abc import Callable
 from datetime import date
-from decimal import ROUND_HALF_UP, Decimal
+from decimal import Decimal
 from typing import Annotated, Literal
 
 from pydantic import AwareDatetime, Field, TypeAdapter, model_validator
@@ -11,7 +11,6 @@ from .contracts import AccountDay, DecisionDay, EquityPoint, EvaluationResult, M
 from .sdk import Contract, Decision, FactorValue, Position, Snapshot, Strategy, StrategyContext, Target
 from .trading_rules import BASIS_POINTS, Rules
 
-CENT = Decimal("0.01")
 Price = Annotated[Decimal, Field(gt=0)]
 decision_adapter = TypeAdapter(Decision)
 
@@ -92,7 +91,7 @@ def evaluate(
     dataset: Dataset, strategy: Strategy, rules: Rules, seed: int = 0,
     *, on_progress: Callable[[date], None] | None = None,
 ) -> EvaluationResult:
-    cash = rules.initial_cash
+    cash = rules.money(rules.initial_cash)
     holdings: dict[str, int] = {}
     marks: dict[str, Decimal] = {}
     orders: dict[str, int] = {}
@@ -115,7 +114,7 @@ def evaluate(
             remainder = new_shares % 1
             if remainder and action.fractional_cash_price is None:
                 raise MarketDataError(f"{day.trading_date}: missing fractional settlement price for {asset}")
-            cash += money(shares * action.cash_per_share + remainder * (action.fractional_cash_price or 0))
+            cash += rules.money(shares * action.cash_per_share + remainder * (action.fractional_cash_price or 0))
             if int(new_shares):
                 holdings[asset] = int(new_shares)
                 if action.adjusted_mark is not None:
@@ -141,7 +140,7 @@ def evaluate(
             if trade.side == "BUY":
                 bought_today[asset] = trade.shares
             change = trade.shares if trade.side == "BUY" else -trade.shares
-            cash -= money(trade.price * change) + trade.fee
+            cash -= rules.money(trade.price * change) + trade.fee
             shares = holdings.get(asset, 0) + change
             if shares:
                 holdings[asset] = shares
@@ -155,7 +154,7 @@ def evaluate(
             row = market.get(asset)
             if asset not in marks or row is None or (not row.suspended and row.close is None):
                 raise MarketDataError(f"{day.trading_date}: missing valuation price for {asset}")
-        nav = money(cash + sum(marks[asset] * shares for asset, shares in holdings.items()))
+        nav = rules.money(cash + sum(marks[asset] * shares for asset, shares in holdings.items()))
         equity.append(EquityPoint(trading_date=day.trading_date, equity=nav))
         positions = tuple(
             Position(asset_id=asset, shares=shares, sellable_shares=shares - bought_today.get(asset, 0))
@@ -205,11 +204,11 @@ def evaluate(
         drawdown = max(drawdown, (high - point.equity) / high)
     return EvaluationResult(
         metrics=Metrics(
-            initial_cash=rules.initial_cash,
+            initial_cash=rules.money(rules.initial_cash),
             final_equity=equity[-1].equity,
             net_return=equity[-1].equity / rules.initial_cash - 1,
             max_drawdown=drawdown,
-            total_fees=money(sum((trade.fee for trade in trades), Decimal(0))),
+            total_fees=rules.money(sum((trade.fee for trade in trades), Decimal(0))),
         ),
         equity=tuple(equity),
         trades=tuple(trades),
@@ -272,10 +271,11 @@ def execute_order(
     if limit is not None and (row.open >= limit if buy else row.open <= limit):
         return None, quantity, "PRICE_LIMIT"
 
+    costs = rules.costs_on(trading_date)
     shares = min(requested, rules.max_order_shares or requested)
     reason: ShortfallReason = "ORDER_LIMIT"
     direction = 1 if buy else -1
-    price = row.open * (BASIS_POINTS + direction * rules.slippage_bps) / BASIS_POINTS
+    price = row.open * (BASIS_POINTS + direction * costs.slippage_bps) / BASIS_POINTS
     if limit is not None:
         price = min(price, limit) if buy else max(price, limit)
     lot = row.lot_size or rules.lot_size
@@ -287,11 +287,11 @@ def execute_order(
         if shares % lot:
             shares = shares // lot * lot
             reason = "LOT_SIZE"
-        affordable = affordable_shares(shares, price, cash, rules.fee_bps, lot)
+        affordable = affordable_shares(shares, price, cash, costs.fee_bps, lot, rules)
         if affordable < shares:
             shares = affordable
             reason = "INSUFFICIENT_CASH"
-        fee_bps = rules.fee_bps
+        fee_bps = costs.fee_bps
     else:
         if shares > held:
             shares = held
@@ -299,28 +299,26 @@ def execute_order(
         if not rules.allow_odd_lot_sale and shares % lot:
             shares = shares // lot * lot
             reason = "LOT_SIZE"
-        fee_bps = rules.fee_bps if rules.sell_fee_bps is None else rules.sell_fee_bps
+        fee_bps = costs.fee_bps if costs.sell_fee_bps is None else costs.sell_fee_bps
     missed = (requested - shares) * direction
     if not shares:
         return None, missed, reason
-    amount = money(price * shares)
+    amount = rules.money(price * shares)
     return Trade(
         trading_date=trading_date, asset_id=row.asset_id, side="BUY" if buy else "SELL",
-        shares=shares, price=price, fee=money(amount * fee_bps / BASIS_POINTS),
+        shares=shares, price=price, fee=rules.money(amount * fee_bps / BASIS_POINTS),
     ), missed, reason
 
 
-def affordable_shares(quantity: int, price: Decimal, cash: Decimal, fee_bps: int, lot: int) -> int:
+def affordable_shares(
+    quantity: int, price: Decimal, cash: Decimal, fee_bps: int, lot: int, rules: Rules,
+) -> int:
     low, high = 0, quantity // lot
     while low < high:
         mid = (low + high + 1) // 2
-        amount = money(price * mid * lot)
-        if amount + money(amount * fee_bps / BASIS_POINTS) <= cash:
+        amount = rules.money(price * mid * lot)
+        if amount + rules.money(amount * fee_bps / BASIS_POINTS) <= cash:
             low = mid
         else:
             high = mid - 1
     return low * lot
-
-
-def money(amount: Decimal) -> Decimal:
-    return amount.quantize(CENT, rounding=ROUND_HALF_UP)

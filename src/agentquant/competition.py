@@ -77,6 +77,7 @@ class CompetitionSettings(Contract):
     validation_deadline: AwareDatetime
     official_ready_at: AwareDatetime
     daily_validation_limit: Annotated[int, Field(strict=True, ge=1, le=1000)]
+    max_worker_attempts: Annotated[int, Field(strict=True, ge=1, le=10)] = 2
     quant_weight_bps: Annotated[int, Field(strict=True, ge=1, lt=10_000)]
     trading_rules: Rules | None = None
     official_dataset_id: DatasetId = OFFICIAL_DATASET_ID
@@ -138,6 +139,7 @@ class FreezeReceipt(Selection):
     trading_rules: Rules | None = None
     quant_weight_bps: int | None = None
     scoring_version: str = DEMO_SCORING.version
+    max_worker_attempts: int = 2
     seed: int = 0
 
 
@@ -284,9 +286,11 @@ def competition_state(db: Connection, now: datetime) -> CompetitionState:
     )
 
 
-def validation_rules(db: Connection) -> Rules | None:
+def validation_policy(db: Connection) -> tuple[Rules | None, int]:
     settings, _ = read_settings(db)
-    return settings.trading_rules if settings else None
+    if settings is None:
+        return None, 2
+    return settings.trading_rules, settings.max_worker_attempts
 
 
 @router.get("/competitions/{competition_id}", operation_id="getCompetition")
@@ -365,7 +369,7 @@ def ready_archive(
         archive = ArchiveRuntime(
             upload_id=str(submission.source.upload_id), artifact_sha256=submission.artifact_sha256, sandbox=sandbox,
         )
-        if passed_smoke(db, submission.id, team_id, archive, validation_rules(db)):
+        if passed_smoke(db, submission.id, team_id, archive, validation_policy(db)[0]):
             return archive
     raise ApiError(409, "STRATEGY_SMOKE_TEST_REQUIRED", "策略包尚未通过当前运行环境的沙箱试运行")
 
@@ -441,6 +445,7 @@ def freeze(competition_id: str, current: Authenticated, request: Request, jobs: 
                 rules_version=settings.trading_rules.version if settings.trading_rules else RULES_VERSION,
                 trading_rules=settings.trading_rules, quant_weight_bps=settings.quant_weight_bps,
                 scoring_version=settings.scoring_rules.version if settings.scoring_rules else DEMO_SCORING.version,
+                max_worker_attempts=settings.max_worker_attempts,
             )
             db.execute("INSERT INTO freeze_records VALUES (?, ?)", (row["team_id"], receipt.model_dump_json()))
         db.execute("INSERT INTO freeze_missing SELECT id FROM teams WHERE id NOT IN (SELECT team_id FROM freeze_records)")
@@ -513,7 +518,8 @@ def start_official_batch(
         spec = RunSpec(
             run_id=uuid4(), submission_id=receipt.submission_id, baseline_id=receipt.baseline_id, archive=receipt.archive,
             dataset_id=dataset_id, dataset_sha256=dataset_hash, rules_version=receipt.rules_version,
-            trading_rules=receipt.trading_rules, seed=receipt.seed, kind="official",
+            trading_rules=receipt.trading_rules, max_attempts=receipt.max_worker_attempts,
+            seed=receipt.seed, kind="official",
         )
         run = enqueue(db, spec, str(receipt.team_id), str(uuid4()), now)
         db.execute("INSERT INTO official_runs VALUES (?, ?, ?, 1)", (str(run.id), batch_id, str(receipt.team_id)))

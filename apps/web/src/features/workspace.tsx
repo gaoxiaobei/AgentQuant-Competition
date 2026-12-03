@@ -10,7 +10,7 @@ import { CatalogSelect } from '../catalog-select'
 import { SmokeTest } from './smoke'
 import { UploadDialog } from './upload'
 import { rememberRun } from './run-history'
-import { datasetQuery, catalogQuery, isPending, runQuery, submissionsQuery } from '../queries'
+import { validationDatasetsQuery, catalogQuery, isPending, runQuery, smokeQuery, submissionsQuery } from '../queries'
 import { readLocal, validationStorageKey, writeLocal } from '../storage'
 import { Feedback, Loading } from '../ui'
 import { CompetitionStatus, useCompetition } from './competition-status'
@@ -48,7 +48,7 @@ export function Workspace() {
   const baselineButton = useRef<HTMLButtonElement>(null)
   const [name, setName] = useState('')
   const [baselineChoice, setBaseline] = useState('')
-  const teamDatasets = useQuery(datasetQuery(scope))
+  const teamDatasets = useQuery(validationDatasetsQuery(scope))
   const datasets = scope === 'demo' ? catalog.data?.datasets : teamDatasets.data
   const dataset = datasets?.find(item => item.id === datasetChoice)?.id ?? datasets?.[0]?.id ?? ''
   const baseline = catalog.data?.baselines.find(item => item.id === baselineChoice)?.id
@@ -131,10 +131,12 @@ export function Workspace() {
     onSettled: () => { starting.current = false },
   })
   const archive = selected?.source.kind === 'archive'
+  const qualification = useQuery(smokeQuery(scope, archive ? selected.id : undefined))
   const uncertain = start.error && start.variables?.item.id === selected?.id && start.variables?.context.dataset === dataset
     && (!(start.error instanceof ApiError) || start.error.status >= 500 || start.error.status === 408)
   const recoverable = selected && dataset && readLocal(validationStorageKey(scope, `request.${selected.id}.${dataset}`))
   const mayRun = selected && dataset && (competition.open || uncertain || recoverable) && !start.isPending
+    && (!archive || qualification.data?.passed || uncertain || recoverable)
   const quota = start.error instanceof ApiError && start.error.code === 'VALIDATION_LIMIT'
   const hasVersions = !!selected || !!submissions.data?.length || page > 0
   const uploadPending = !!csrf && !!readLocal(validationStorageKey(scope, 'zip-registration'))

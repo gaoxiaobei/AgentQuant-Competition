@@ -105,7 +105,7 @@ export function UploadDialog({ onClose }: { onClose: (selected?: Submission) => 
       {competition.state && !competition.open && <p role="status">{t("验证提交已截止")}</p>}
       <section className="submission-form upload-form" onDragOver={event => event.preventDefault()}
         onDrop={event => { event.preventDefault(); pick(event.dataTransfer.files[0]) }}>
-        <p>{t("压缩包最多 2 MiB，解压最多 16 MiB，最多 128 项，根目录须有 strategy.py。")}</p>
+        <p>{t("ZIP 根目录放置 manifest.json 和入口文件。压缩包最多 2 MiB，解压最多 16 MiB、128 项。")}</p>
         <label className="drop-target" htmlFor="strategy-zip"><UploadCloud size={30} />{t("选择或拖入 ZIP")}</label>
         <input ref={fileInput} id="strategy-zip" type="file" accept=".zip,application/zip" disabled={transfer.isPending || save.isPending}
           onChange={event => pick(event.target.files?.[0])} />

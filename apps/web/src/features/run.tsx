@@ -12,6 +12,7 @@ import { Feedback, Loading } from '../ui'
 import type { WorkspaceState } from './workspace'
 import { versionLabel } from './workspace'
 import { rememberRun } from './run-history'
+import { ResultReplay } from './result-replay'
 
 const EquityChart = lazy(() => import('./equity-chart'))
 const statuses: Record<Run['status'], string> = {
@@ -129,6 +130,7 @@ function ResultDetails({ scope, runId }: { scope: string; runId: string }) {
         )}
         <p id="drawdown-note" className="muted">{t("最大回撤以正值表示损失幅度。")}</p>
       </section>
+      <ResultReplay scope={scope} runId={runId} />
       <section className="panel chart-panel" aria-labelledby="equity-title">
         <div className="panel-heading"><TrendingUp size={18} aria-hidden="true" /><h2 id="equity-title">{t("净值曲线")}</h2></div>
         {equity.isPending && <Loading>{t("正在读取净值…")}</Loading>}

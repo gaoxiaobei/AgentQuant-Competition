@@ -33,6 +33,7 @@ def test_review_access_and_versioned_publication(tmp_path, sign_in) -> None:
         assert team.post(REPORTS, json={"title": "报告", "body": "测试"}).status_code == 409
         admin.put(f"{ADMIN}/competitions/track-2", json={
             "validation_deadline": deadline.isoformat(), "official_ready_at": deadline.isoformat(),
+            "official_dataset_id": "synthetic-official-v1",
             "daily_validation_limit": 10, "quant_weight_bps": 6000,
         }).raise_for_status()
         submission = team.post("/api/v1/submissions", json={
@@ -124,6 +125,7 @@ def test_publish_with_audited_missing_report_and_failed_run(tmp_path, sign_in) -
         settings_url = f"{ADMIN}/competitions/track-2"
         admin.put(settings_url, json={
             "validation_deadline": deadline.isoformat(), "official_ready_at": deadline.isoformat(),
+            "official_dataset_id": "synthetic-official-v1",
             "daily_validation_limit": 10, "quant_weight_bps": 6000,
         }).raise_for_status()
 

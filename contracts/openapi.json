@@ -1002,7 +1002,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/CompetitionSettings-Input"
+                "$ref": "#/components/schemas/CompetitionConfiguration"
               }
             }
           }
@@ -1091,6 +1091,26 @@
             "schema": {
               "type": "string",
               "title": "Competition Id"
+            }
+          },
+          {
+            "name": "partition",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "training",
+                    "validation"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Partition"
             }
           },
           {
@@ -5126,6 +5146,97 @@
         }
       }
     },
+    "/api/v1/submissions/{submission_id}/smoke-tests/latest": {
+      "get": {
+        "summary": "Latest Smoke",
+        "operationId": "getSubmissionSmokeStatus",
+        "security": [
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "submission_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Submission Id"
+            }
+          },
+          {
+            "name": "X-CSRF-Token",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Csrf-Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SmokeStatus"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/runs": {
       "post": {
         "summary": "Create Run",
@@ -5883,6 +5994,396 @@
         }
       }
     },
+    "/api/v1/runs/{run_id}/replay": {
+      "get": {
+        "summary": "Run Replay",
+        "operationId": "getRunReplay",
+        "security": [
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "run_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Run Id"
+            }
+          },
+          {
+            "name": "X-CSRF-Token",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Csrf-Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReplayMarket"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/runs/{run_id}/trace": {
+      "get": {
+        "summary": "Download Trace",
+        "operationId": "downloadRunTrace",
+        "security": [
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "run_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Run Id"
+            }
+          },
+          {
+            "name": "X-CSRF-Token",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Csrf-Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/runs/{run_id}/replay": {
+      "get": {
+        "summary": "Official Replay",
+        "operationId": "getOfficialReplay",
+        "security": [
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "run_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Run Id"
+            }
+          },
+          {
+            "name": "X-CSRF-Token",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Csrf-Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReplayMarket"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/runs/{run_id}/trace": {
+      "get": {
+        "summary": "Official Trace",
+        "operationId": "downloadOfficialTrace",
+        "security": [
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "run_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Run Id"
+            }
+          },
+          {
+            "name": "X-CSRF-Token",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Csrf-Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/runs/{run_id}/order-shortfalls": {
       "get": {
         "summary": "Order Shortfalls",
@@ -6194,6 +6695,63 @@
   },
   "components": {
     "schemas": {
+      "AccountAdjustment": {
+        "properties": {
+          "trading_date": {
+            "type": "string",
+            "format": "date",
+            "title": "Trading Date"
+          },
+          "action_id": {
+            "type": "string",
+            "title": "Action Id"
+          },
+          "asset_id": {
+            "type": "string",
+            "title": "Asset Id"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "DIVIDEND",
+              "SHARE_CHANGE",
+              "CASH_SETTLEMENT",
+              "PAYMENT",
+              "LEGACY_ACTION"
+            ],
+            "title": "Kind"
+          },
+          "cash_delta": {
+            "type": "string",
+            "title": "Cash Delta",
+            "default": "0"
+          },
+          "receivable_delta": {
+            "type": "string",
+            "title": "Receivable Delta",
+            "default": "0"
+          },
+          "shares_delta": {
+            "type": "integer",
+            "title": "Shares Delta",
+            "default": 0
+          },
+          "tax": {
+            "type": "string",
+            "title": "Tax",
+            "default": "0"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "trading_date",
+          "action_id",
+          "asset_id",
+          "kind"
+        ],
+        "title": "AccountAdjustment"
+      },
       "AccountDay": {
         "properties": {
           "trading_date": {
@@ -6207,10 +6765,26 @@
           },
           "positions": {
             "items": {
-              "$ref": "#/components/schemas/Position"
+              "$ref": "#/components/schemas/ValuedPosition"
             },
             "type": "array",
             "title": "Positions"
+          },
+          "receivables": {
+            "type": "string",
+            "title": "Receivables",
+            "default": "0"
+          },
+          "market_value": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Market Value"
           }
         },
         "additionalProperties": false,
@@ -6486,7 +7060,7 @@
         ],
         "title": "CatalogEntry"
       },
-      "CompetitionSettings-Input": {
+      "CompetitionConfiguration": {
         "properties": {
           "validation_deadline": {
             "type": "string",
@@ -6530,8 +7104,7 @@
           "official_dataset_id": {
             "type": "string",
             "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$",
-            "title": "Official Dataset Id",
-            "default": "synthetic-official-v1"
+            "title": "Official Dataset Id"
           },
           "official_first_date": {
             "anyOf": [
@@ -6556,6 +7129,34 @@
               }
             ],
             "title": "Official Last Date"
+          },
+          "official_trading_dates": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string",
+                  "format": "date"
+                },
+                "type": "array",
+                "minItems": 2
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Official Trading Dates"
+          },
+          "official_last_decision_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Official Last Decision At"
           },
           "report_deadline": {
             "anyOf": [
@@ -6598,11 +7199,12 @@
           "validation_deadline",
           "official_ready_at",
           "daily_validation_limit",
-          "quant_weight_bps"
+          "quant_weight_bps",
+          "official_dataset_id"
         ],
-        "title": "CompetitionSettings"
+        "title": "CompetitionConfiguration"
       },
-      "CompetitionSettings-Output": {
+      "CompetitionSettings": {
         "properties": {
           "validation_deadline": {
             "type": "string",
@@ -6672,6 +7274,34 @@
               }
             ],
             "title": "Official Last Date"
+          },
+          "official_trading_dates": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string",
+                  "format": "date"
+                },
+                "type": "array",
+                "minItems": 2
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Official Trading Dates"
+          },
+          "official_last_decision_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Official Last Decision At"
           },
           "report_deadline": {
             "anyOf": [
@@ -6751,7 +7381,7 @@
           "settings": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/CompetitionSettings-Output"
+                "$ref": "#/components/schemas/CompetitionSettings"
               },
               {
                 "type": "null"
@@ -6969,20 +7599,30 @@
         ],
         "title": "DownloadLink"
       },
-      "EffectiveCosts": {
+      "EffectiveCosts-Input": {
         "properties": {
           "fee_bps": {
-            "type": "integer",
-            "exclusiveMaximum": 10000.0,
-            "minimum": 0.0,
+            "anyOf": [
+              {
+                "type": "number",
+                "exclusiveMaximum": 10000.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "string"
+              }
+            ],
             "title": "Fee Bps"
           },
           "sell_fee_bps": {
             "anyOf": [
               {
-                "type": "integer",
+                "type": "number",
                 "exclusiveMaximum": 10000.0,
                 "minimum": 0.0
+              },
+              {
+                "type": "string"
               },
               {
                 "type": "null"
@@ -6991,11 +7631,110 @@
             "title": "Sell Fee Bps"
           },
           "slippage_bps": {
-            "type": "integer",
-            "exclusiveMaximum": 10000.0,
-            "minimum": 0.0,
+            "anyOf": [
+              {
+                "type": "number",
+                "exclusiveMaximum": 10000.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "string"
+              }
+            ],
             "title": "Slippage Bps",
-            "default": 0
+            "default": "0"
+          },
+          "min_commission": {
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": 0.0
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "Min Commission",
+            "default": "0"
+          },
+          "sell_tax_bps": {
+            "anyOf": [
+              {
+                "type": "number",
+                "exclusiveMaximum": 10000.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "Sell Tax Bps",
+            "default": "0"
+          },
+          "transfer_fee_bps": {
+            "anyOf": [
+              {
+                "type": "number",
+                "exclusiveMaximum": 10000.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "Transfer Fee Bps",
+            "default": "0"
+          },
+          "effective_date": {
+            "type": "string",
+            "format": "date",
+            "title": "Effective Date"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "fee_bps",
+          "effective_date"
+        ],
+        "title": "EffectiveCosts"
+      },
+      "EffectiveCosts-Output": {
+        "properties": {
+          "fee_bps": {
+            "type": "string",
+            "title": "Fee Bps"
+          },
+          "sell_fee_bps": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sell Fee Bps"
+          },
+          "slippage_bps": {
+            "type": "string",
+            "title": "Slippage Bps",
+            "default": "0"
+          },
+          "min_commission": {
+            "type": "string",
+            "title": "Min Commission",
+            "default": "0"
+          },
+          "sell_tax_bps": {
+            "type": "string",
+            "title": "Sell Tax Bps",
+            "default": "0"
+          },
+          "transfer_fee_bps": {
+            "type": "string",
+            "title": "Transfer Fee Bps",
+            "default": "0"
           },
           "effective_date": {
             "type": "string",
@@ -7097,6 +7836,14 @@
             },
             "type": "array",
             "title": "Decisions",
+            "default": []
+          },
+          "adjustments": {
+            "items": {
+              "$ref": "#/components/schemas/AccountAdjustment"
+            },
+            "type": "array",
+            "title": "Adjustments",
             "default": []
           }
         },
@@ -7805,7 +8552,9 @@
               "POSITION_LIMIT",
               "LOT_SIZE",
               "INSUFFICIENT_CASH",
-              "INSUFFICIENT_SHARES"
+              "INSUFFICIENT_SHARES",
+              "VOLUME_LIMIT",
+              "SLIPPAGE_OUTSIDE_LIMIT"
             ],
             "title": "Reason"
           }
@@ -7820,30 +8569,6 @@
           "reason"
         ],
         "title": "OrderShortfall"
-      },
-      "Position": {
-        "properties": {
-          "asset_id": {
-            "type": "string",
-            "title": "Asset Id"
-          },
-          "shares": {
-            "type": "integer",
-            "title": "Shares"
-          },
-          "sellable_shares": {
-            "type": "integer",
-            "title": "Sellable Shares"
-          }
-        },
-        "additionalProperties": false,
-        "type": "object",
-        "required": [
-          "asset_id",
-          "shares",
-          "sellable_shares"
-        ],
-        "title": "Position"
       },
       "Register": {
         "properties": {
@@ -7892,6 +8617,94 @@
           "role"
         ],
         "title": "RegistrationInvite"
+      },
+      "ReplayDay": {
+        "properties": {
+          "trading_date": {
+            "type": "string",
+            "format": "date",
+            "title": "Trading Date"
+          },
+          "quotes": {
+            "items": {
+              "$ref": "#/components/schemas/ReplayQuote"
+            },
+            "type": "array",
+            "title": "Quotes"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "trading_date",
+          "quotes"
+        ],
+        "title": "ReplayDay"
+      },
+      "ReplayMarket": {
+        "properties": {
+          "full_quotes": {
+            "type": "boolean",
+            "title": "Full Quotes"
+          },
+          "days": {
+            "items": {
+              "$ref": "#/components/schemas/ReplayDay"
+            },
+            "type": "array",
+            "title": "Days"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "full_quotes",
+          "days"
+        ],
+        "title": "ReplayMarket"
+      },
+      "ReplayQuote": {
+        "properties": {
+          "asset_id": {
+            "type": "string",
+            "title": "Asset Id"
+          },
+          "open": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Open"
+          },
+          "close": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Close"
+          },
+          "suspended": {
+            "type": "boolean",
+            "title": "Suspended",
+            "default": false
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "asset_id",
+          "open",
+          "close"
+        ],
+        "title": "ReplayQuote"
       },
       "Report": {
         "properties": {
@@ -8161,17 +8974,27 @@
       "Rules-Input": {
         "properties": {
           "fee_bps": {
-            "type": "integer",
-            "exclusiveMaximum": 10000.0,
-            "minimum": 0.0,
+            "anyOf": [
+              {
+                "type": "number",
+                "exclusiveMaximum": 10000.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "string"
+              }
+            ],
             "title": "Fee Bps"
           },
           "sell_fee_bps": {
             "anyOf": [
               {
-                "type": "integer",
+                "type": "number",
                 "exclusiveMaximum": 10000.0,
                 "minimum": 0.0
+              },
+              {
+                "type": "string"
               },
               {
                 "type": "null"
@@ -8180,11 +9003,59 @@
             "title": "Sell Fee Bps"
           },
           "slippage_bps": {
-            "type": "integer",
-            "exclusiveMaximum": 10000.0,
-            "minimum": 0.0,
+            "anyOf": [
+              {
+                "type": "number",
+                "exclusiveMaximum": 10000.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "string"
+              }
+            ],
             "title": "Slippage Bps",
-            "default": 0
+            "default": "0"
+          },
+          "min_commission": {
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": 0.0
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "Min Commission",
+            "default": "0"
+          },
+          "sell_tax_bps": {
+            "anyOf": [
+              {
+                "type": "number",
+                "exclusiveMaximum": 10000.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "Sell Tax Bps",
+            "default": "0"
+          },
+          "transfer_fee_bps": {
+            "anyOf": [
+              {
+                "type": "number",
+                "exclusiveMaximum": 10000.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "Transfer Fee Bps",
+            "default": "0"
           },
           "version": {
             "type": "string",
@@ -8262,11 +9133,33 @@
           },
           "cost_schedule": {
             "items": {
-              "$ref": "#/components/schemas/EffectiveCosts"
+              "$ref": "#/components/schemas/EffectiveCosts-Input"
             },
             "type": "array",
             "title": "Cost Schedule",
             "default": []
+          },
+          "max_participation_bps": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 10000.0,
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Participation Bps"
+          },
+          "execution_model": {
+            "type": "string",
+            "enum": [
+              "next_open_sequential",
+              "next_open_cash_reserved"
+            ],
+            "title": "Execution Model",
+            "default": "next_open_sequential"
           }
         },
         "additionalProperties": false,
@@ -8282,17 +9175,13 @@
       "Rules-Output": {
         "properties": {
           "fee_bps": {
-            "type": "integer",
-            "exclusiveMaximum": 10000.0,
-            "minimum": 0.0,
+            "type": "string",
             "title": "Fee Bps"
           },
           "sell_fee_bps": {
             "anyOf": [
               {
-                "type": "integer",
-                "exclusiveMaximum": 10000.0,
-                "minimum": 0.0
+                "type": "string"
               },
               {
                 "type": "null"
@@ -8301,11 +9190,24 @@
             "title": "Sell Fee Bps"
           },
           "slippage_bps": {
-            "type": "integer",
-            "exclusiveMaximum": 10000.0,
-            "minimum": 0.0,
+            "type": "string",
             "title": "Slippage Bps",
-            "default": 0
+            "default": "0"
+          },
+          "min_commission": {
+            "type": "string",
+            "title": "Min Commission",
+            "default": "0"
+          },
+          "sell_tax_bps": {
+            "type": "string",
+            "title": "Sell Tax Bps",
+            "default": "0"
+          },
+          "transfer_fee_bps": {
+            "type": "string",
+            "title": "Transfer Fee Bps",
+            "default": "0"
           },
           "version": {
             "type": "string",
@@ -8375,11 +9277,33 @@
           },
           "cost_schedule": {
             "items": {
-              "$ref": "#/components/schemas/EffectiveCosts"
+              "$ref": "#/components/schemas/EffectiveCosts-Output"
             },
             "type": "array",
             "title": "Cost Schedule",
             "default": []
+          },
+          "max_participation_bps": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 10000.0,
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Participation Bps"
+          },
+          "execution_model": {
+            "type": "string",
+            "enum": [
+              "next_open_sequential",
+              "next_open_cash_reserved"
+            ],
+            "title": "Execution Model",
+            "default": "next_open_sequential"
           }
         },
         "additionalProperties": false,
@@ -8812,6 +9736,36 @@
         ],
         "title": "SelectionInput"
       },
+      "SmokeStatus": {
+        "properties": {
+          "configured": {
+            "type": "boolean",
+            "title": "Configured"
+          },
+          "passed": {
+            "type": "boolean",
+            "title": "Passed"
+          },
+          "latest": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Run"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "configured",
+          "passed",
+          "latest"
+        ],
+        "title": "SmokeStatus"
+      },
       "Standing": {
         "properties": {
           "rank": {
@@ -9042,6 +9996,50 @@
           "fee": {
             "type": "string",
             "title": "Fee"
+          },
+          "reference_price": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reference Price"
+          },
+          "commission": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Commission"
+          },
+          "tax": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tax"
+          },
+          "transfer_fee": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Transfer Fee"
           }
         },
         "additionalProperties": false,
@@ -9256,6 +10254,52 @@
           "type"
         ],
         "title": "ValidationError"
+      },
+      "ValuedPosition": {
+        "properties": {
+          "asset_id": {
+            "type": "string",
+            "title": "Asset Id"
+          },
+          "shares": {
+            "type": "integer",
+            "title": "Shares"
+          },
+          "sellable_shares": {
+            "type": "integer",
+            "title": "Sellable Shares"
+          },
+          "mark": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mark"
+          },
+          "market_value": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Market Value"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "asset_id",
+          "shares",
+          "sellable_shares"
+        ],
+        "title": "ValuedPosition"
       },
       "Weight": {
         "properties": {

@@ -88,6 +88,10 @@ class Trade(Contract):
     shares: int
     price: Decimal
     fee: Decimal
+    reference_price: Decimal | None = None
+    commission: Decimal | None = None
+    tax: Decimal | None = None
+    transfer_fee: Decimal | None = None
 
 
 class TradePage(Contract):
@@ -100,7 +104,7 @@ class TradePage(Contract):
 ShortfallReason = Literal[
     "CORPORATE_ACTION", "SUSPENDED", "OUTSIDE_UNIVERSE", "DIRECTION_BLOCKED", "PRICE_LIMIT",
     "OPEN_UNAVAILABLE", "ORDER_LIMIT", "POSITION_LIMIT", "LOT_SIZE", "INSUFFICIENT_CASH",
-    "INSUFFICIENT_SHARES",
+    "INSUFFICIENT_SHARES", "VOLUME_LIMIT", "SLIPPAGE_OUTSIDE_LIMIT",
 ]
 
 
@@ -115,7 +119,25 @@ class OrderShortfall(Contract):
 class AccountDay(Contract):
     trading_date: date
     cash: Decimal
-    positions: tuple[Position, ...]
+    positions: tuple["ValuedPosition", ...]
+    receivables: Decimal = Decimal(0)
+    market_value: Decimal | None = None
+
+
+class ValuedPosition(Position):
+    mark: Decimal | None = None
+    market_value: Decimal | None = None
+
+
+class AccountAdjustment(Contract):
+    trading_date: date
+    action_id: str
+    asset_id: str
+    kind: Literal["DIVIDEND", "SHARE_CHANGE", "CASH_SETTLEMENT", "PAYMENT", "LEGACY_ACTION"]
+    cash_delta: Decimal = Decimal(0)
+    receivable_delta: Decimal = Decimal(0)
+    shares_delta: int = 0
+    tax: Decimal = Decimal(0)
 
 
 class DecisionDay(Contract):
@@ -130,6 +152,30 @@ class EvaluationResult(Contract):
     order_shortfalls: tuple[OrderShortfall, ...] = ()
     accounts: tuple[AccountDay, ...] = ()
     decisions: tuple[DecisionDay, ...] = ()
+    adjustments: tuple[AccountAdjustment, ...] = ()
+
+
+class ReplayQuote(Contract):
+    asset_id: str
+    open: Decimal | None
+    close: Decimal | None
+    suspended: bool = False
+
+
+class ReplayDay(Contract):
+    trading_date: date
+    quotes: tuple[ReplayQuote, ...]
+
+
+class ReplayMarket(Contract):
+    full_quotes: bool
+    days: tuple[ReplayDay, ...]
+
+
+class SmokeStatus(Contract):
+    configured: bool
+    passed: bool
+    latest: "Run | None"
 
 
 class RunError(Contract):

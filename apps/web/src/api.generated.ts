@@ -823,6 +823,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/submissions/{submission_id}/smoke-tests/latest": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Latest Smoke */
+        get: operations["getSubmissionSmokeStatus"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/runs": {
         parameters: {
             query?: never;
@@ -942,6 +959,74 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/runs/{run_id}/replay": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Run Replay */
+        get: operations["getRunReplay"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/runs/{run_id}/trace": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Download Trace */
+        get: operations["downloadRunTrace"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/runs/{run_id}/replay": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Official Replay */
+        get: operations["getOfficialReplay"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/runs/{run_id}/trace": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Official Trace */
+        get: operations["downloadOfficialTrace"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/runs/{run_id}/order-shortfalls": {
         parameters: {
             query?: never;
@@ -997,6 +1082,43 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** AccountAdjustment */
+        AccountAdjustment: {
+            /**
+             * Trading Date
+             * Format: date
+             */
+            trading_date: string;
+            /** Action Id */
+            action_id: string;
+            /** Asset Id */
+            asset_id: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "DIVIDEND" | "SHARE_CHANGE" | "CASH_SETTLEMENT" | "PAYMENT" | "LEGACY_ACTION";
+            /**
+             * Cash Delta
+             * @default 0
+             */
+            cash_delta: string;
+            /**
+             * Receivable Delta
+             * @default 0
+             */
+            receivable_delta: string;
+            /**
+             * Shares Delta
+             * @default 0
+             */
+            shares_delta: number;
+            /**
+             * Tax
+             * @default 0
+             */
+            tax: string;
+        };
         /** AccountDay */
         AccountDay: {
             /**
@@ -1007,7 +1129,14 @@ export interface components {
             /** Cash */
             cash: string;
             /** Positions */
-            positions: components["schemas"]["Position"][];
+            positions: components["schemas"]["ValuedPosition"][];
+            /**
+             * Receivables
+             * @default 0
+             */
+            receivables: string;
+            /** Market Value */
+            market_value?: string | null;
         };
         /** ArchiveRuntime */
         ArchiveRuntime: {
@@ -1138,8 +1267,8 @@ export interface components {
             /** Name */
             name: string;
         };
-        /** CompetitionSettings */
-        "CompetitionSettings-Input": {
+        /** CompetitionConfiguration */
+        CompetitionConfiguration: {
             /**
              * Validation Deadline
              * Format: date-time
@@ -1160,15 +1289,16 @@ export interface components {
             /** Quant Weight Bps */
             quant_weight_bps: number;
             trading_rules?: components["schemas"]["Rules-Input"] | null;
-            /**
-             * Official Dataset Id
-             * @default synthetic-official-v1
-             */
+            /** Official Dataset Id */
             official_dataset_id: string;
             /** Official First Date */
             official_first_date?: string | null;
             /** Official Last Date */
             official_last_date?: string | null;
+            /** Official Trading Dates */
+            official_trading_dates?: string[] | null;
+            /** Official Last Decision At */
+            official_last_decision_at?: string | null;
             /** Report Deadline */
             report_deadline?: string | null;
             /** Report Supplement Deadline */
@@ -1176,7 +1306,7 @@ export interface components {
             scoring_rules?: components["schemas"]["ScoringRules-Input"] | null;
         };
         /** CompetitionSettings */
-        "CompetitionSettings-Output": {
+        CompetitionSettings: {
             /**
              * Validation Deadline
              * Format: date-time
@@ -1206,6 +1336,10 @@ export interface components {
             official_first_date?: string | null;
             /** Official Last Date */
             official_last_date?: string | null;
+            /** Official Trading Dates */
+            official_trading_dates?: string[] | null;
+            /** Official Last Decision At */
+            official_last_decision_at?: string | null;
             /** Report Deadline */
             report_deadline?: string | null;
             /** Report Supplement Deadline */
@@ -1234,7 +1368,7 @@ export interface components {
              * @default demo-v1
              */
             rules_version: string;
-            settings: components["schemas"]["CompetitionSettings-Output"] | null;
+            settings: components["schemas"]["CompetitionSettings"] | null;
             /**
              * Allowed Actions
              * @default []
@@ -1315,16 +1449,63 @@ export interface components {
             expires_at: string;
         };
         /** EffectiveCosts */
-        EffectiveCosts: {
+        "EffectiveCosts-Input": {
             /** Fee Bps */
-            fee_bps: number;
+            fee_bps: number | string;
             /** Sell Fee Bps */
-            sell_fee_bps?: number | null;
+            sell_fee_bps?: number | string | null;
             /**
              * Slippage Bps
              * @default 0
              */
-            slippage_bps: number;
+            slippage_bps: number | string;
+            /**
+             * Min Commission
+             * @default 0
+             */
+            min_commission: number | string;
+            /**
+             * Sell Tax Bps
+             * @default 0
+             */
+            sell_tax_bps: number | string;
+            /**
+             * Transfer Fee Bps
+             * @default 0
+             */
+            transfer_fee_bps: number | string;
+            /**
+             * Effective Date
+             * Format: date
+             */
+            effective_date: string;
+        };
+        /** EffectiveCosts */
+        "EffectiveCosts-Output": {
+            /** Fee Bps */
+            fee_bps: string;
+            /** Sell Fee Bps */
+            sell_fee_bps?: string | null;
+            /**
+             * Slippage Bps
+             * @default 0
+             */
+            slippage_bps: string;
+            /**
+             * Min Commission
+             * @default 0
+             */
+            min_commission: string;
+            /**
+             * Sell Tax Bps
+             * @default 0
+             */
+            sell_tax_bps: string;
+            /**
+             * Transfer Fee Bps
+             * @default 0
+             */
+            transfer_fee_bps: string;
             /**
              * Effective Date
              * Format: date
@@ -1375,6 +1556,11 @@ export interface components {
              * @default []
              */
             decisions: components["schemas"]["DecisionDay"][];
+            /**
+             * Adjustments
+             * @default []
+             */
+            adjustments: components["schemas"]["AccountAdjustment"][];
         };
         /** ExclusionDecision */
         ExclusionDecision: {
@@ -1691,16 +1877,7 @@ export interface components {
              * Reason
              * @enum {string}
              */
-            reason: "CORPORATE_ACTION" | "SUSPENDED" | "OUTSIDE_UNIVERSE" | "DIRECTION_BLOCKED" | "PRICE_LIMIT" | "OPEN_UNAVAILABLE" | "ORDER_LIMIT" | "POSITION_LIMIT" | "LOT_SIZE" | "INSUFFICIENT_CASH" | "INSUFFICIENT_SHARES";
-        };
-        /** Position */
-        Position: {
-            /** Asset Id */
-            asset_id: string;
-            /** Shares */
-            shares: number;
-            /** Sellable Shares */
-            sellable_shares: number;
+            reason: "CORPORATE_ACTION" | "SUSPENDED" | "OUTSIDE_UNIVERSE" | "DIRECTION_BLOCKED" | "PRICE_LIMIT" | "OPEN_UNAVAILABLE" | "ORDER_LIMIT" | "POSITION_LIMIT" | "LOT_SIZE" | "INSUFFICIENT_CASH" | "INSUFFICIENT_SHARES" | "VOLUME_LIMIT" | "SLIPPAGE_OUTSIDE_LIMIT";
         };
         /** Register */
         Register: {
@@ -1718,6 +1895,37 @@ export interface components {
              * @enum {string}
              */
             role: "participant" | "organizer" | "reviewer";
+        };
+        /** ReplayDay */
+        ReplayDay: {
+            /**
+             * Trading Date
+             * Format: date
+             */
+            trading_date: string;
+            /** Quotes */
+            quotes: components["schemas"]["ReplayQuote"][];
+        };
+        /** ReplayMarket */
+        ReplayMarket: {
+            /** Full Quotes */
+            full_quotes: boolean;
+            /** Days */
+            days: components["schemas"]["ReplayDay"][];
+        };
+        /** ReplayQuote */
+        ReplayQuote: {
+            /** Asset Id */
+            asset_id: string;
+            /** Open */
+            open: string | null;
+            /** Close */
+            close: string | null;
+            /**
+             * Suspended
+             * @default false
+             */
+            suspended: boolean;
         };
         /** Report */
         Report: {
@@ -1832,14 +2040,29 @@ export interface components {
         /** Rules */
         "Rules-Input": {
             /** Fee Bps */
-            fee_bps: number;
+            fee_bps: number | string;
             /** Sell Fee Bps */
-            sell_fee_bps?: number | null;
+            sell_fee_bps?: number | string | null;
             /**
              * Slippage Bps
              * @default 0
              */
-            slippage_bps: number;
+            slippage_bps: number | string;
+            /**
+             * Min Commission
+             * @default 0
+             */
+            min_commission: number | string;
+            /**
+             * Sell Tax Bps
+             * @default 0
+             */
+            sell_tax_bps: number | string;
+            /**
+             * Transfer Fee Bps
+             * @default 0
+             */
+            transfer_fee_bps: number | string;
             /** Version */
             version: string;
             /** Initial Cash */
@@ -1875,19 +2098,42 @@ export interface components {
              * Cost Schedule
              * @default []
              */
-            cost_schedule: components["schemas"]["EffectiveCosts"][];
+            cost_schedule: components["schemas"]["EffectiveCosts-Input"][];
+            /** Max Participation Bps */
+            max_participation_bps?: number | null;
+            /**
+             * Execution Model
+             * @default next_open_sequential
+             * @enum {string}
+             */
+            execution_model: "next_open_sequential" | "next_open_cash_reserved";
         };
         /** Rules */
         "Rules-Output": {
             /** Fee Bps */
-            fee_bps: number;
+            fee_bps: string;
             /** Sell Fee Bps */
-            sell_fee_bps?: number | null;
+            sell_fee_bps?: string | null;
             /**
              * Slippage Bps
              * @default 0
              */
-            slippage_bps: number;
+            slippage_bps: string;
+            /**
+             * Min Commission
+             * @default 0
+             */
+            min_commission: string;
+            /**
+             * Sell Tax Bps
+             * @default 0
+             */
+            sell_tax_bps: string;
+            /**
+             * Transfer Fee Bps
+             * @default 0
+             */
+            transfer_fee_bps: string;
             /** Version */
             version: string;
             /** Initial Cash */
@@ -1923,7 +2169,15 @@ export interface components {
              * Cost Schedule
              * @default []
              */
-            cost_schedule: components["schemas"]["EffectiveCosts"][];
+            cost_schedule: components["schemas"]["EffectiveCosts-Output"][];
+            /** Max Participation Bps */
+            max_participation_bps?: number | null;
+            /**
+             * Execution Model
+             * @default next_open_sequential
+             * @enum {string}
+             */
+            execution_model: "next_open_sequential" | "next_open_cash_reserved";
         };
         /** Run */
         Run: {
@@ -2090,6 +2344,14 @@ export interface components {
             /** Revision */
             revision: number;
         };
+        /** SmokeStatus */
+        SmokeStatus: {
+            /** Configured */
+            configured: boolean;
+            /** Passed */
+            passed: boolean;
+            latest: components["schemas"]["Run"] | null;
+        };
         /** Standing */
         Standing: {
             /** Rank */
@@ -2185,6 +2447,14 @@ export interface components {
             price: string;
             /** Fee */
             fee: string;
+            /** Reference Price */
+            reference_price?: string | null;
+            /** Commission */
+            commission?: string | null;
+            /** Tax */
+            tax?: string | null;
+            /** Transfer Fee */
+            transfer_fee?: string | null;
         };
         /** TradePage */
         TradePage: {
@@ -2268,6 +2538,19 @@ export interface components {
             input?: unknown;
             /** Context */
             ctx?: Record<string, never>;
+        };
+        /** ValuedPosition */
+        ValuedPosition: {
+            /** Asset Id */
+            asset_id: string;
+            /** Shares */
+            shares: number;
+            /** Sellable Shares */
+            sellable_shares: number;
+            /** Mark */
+            mark?: string | null;
+            /** Market Value */
+            market_value?: string | null;
         };
         /** Weight */
         Weight: {
@@ -3005,7 +3288,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["CompetitionSettings-Input"];
+                "application/json": components["schemas"]["CompetitionConfiguration"];
             };
         };
         responses: {
@@ -3067,7 +3350,9 @@ export interface operations {
     };
     listDatasets: {
         parameters: {
-            query?: never;
+            query?: {
+                partition?: ("training" | "validation") | null;
+            };
             header?: {
                 "X-CSRF-Token"?: string | null;
             };
@@ -5762,6 +6047,66 @@ export interface operations {
             };
         };
     };
+    getSubmissionSmokeStatus: {
+        parameters: {
+            query?: never;
+            header?: {
+                "X-CSRF-Token"?: string | null;
+            };
+            path: {
+                submission_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SmokeStatus"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     createRun: {
         parameters: {
             query?: never;
@@ -6185,6 +6530,278 @@ export interface operations {
         };
     };
     downloadRunResult: {
+        parameters: {
+            query?: never;
+            header?: {
+                "X-CSRF-Token"?: string | null;
+            };
+            path: {
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    getRunReplay: {
+        parameters: {
+            query?: never;
+            header?: {
+                "X-CSRF-Token"?: string | null;
+            };
+            path: {
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReplayMarket"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    downloadRunTrace: {
+        parameters: {
+            query?: never;
+            header?: {
+                "X-CSRF-Token"?: string | null;
+            };
+            path: {
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    getOfficialReplay: {
+        parameters: {
+            query?: never;
+            header?: {
+                "X-CSRF-Token"?: string | null;
+            };
+            path: {
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReplayMarket"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    downloadOfficialTrace: {
         parameters: {
             query?: never;
             header?: {

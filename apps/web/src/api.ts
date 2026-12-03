@@ -15,10 +15,10 @@ export type Selection = Schema['Selection']
 export type Upload = Schema['Upload']
 export type Leaderboard = Schema['Leaderboard']
 export type Assignment = Schema['Assignment']
-type CompetitionSettingsInput = Schema['CompetitionSettings-Input']
-type DefaultedCompetitionFields = 'max_worker_attempts' | 'official_dataset_id'
-type CompetitionSettings = Omit<CompetitionSettingsInput, DefaultedCompetitionFields>
-  & Partial<Pick<CompetitionSettingsInput, DefaultedCompetitionFields>>
+type SettingsInput = Schema['CompetitionConfiguration']
+export type CompetitionSettings = Omit<SettingsInput, 'max_worker_attempts'> &
+  Partial<Pick<SettingsInput, 'max_worker_attempts'>>
+export type ReplayMarket = Schema['ReplayMarket']
 export const competitionPath = '/competitions/track-2'
 
 export class ApiError extends Error {
@@ -72,7 +72,18 @@ export const api = {
   datasets: (signal: AbortSignal) => json<Schema['CatalogEntry'][]>(competitionPath + '/datasets', { signal }),
   submission: (id: string, signal: AbortSignal, auth: boolean) => json<Submission>('/submissions/' + encodeURIComponent(id), { signal, credentials: validationCredentials(auth) }),
   smoke: (id: string, key: string, csrf: string) => json<Run>('/submissions/' + encodeURIComponent(id) + '/smoke-tests', post(undefined, csrf, { 'Idempotency-Key': key })),
-  smokeStatus: (id: string, signal: AbortSignal) => json<Run>('/smoke-tests/' + encodeURIComponent(id), { signal }),
+  smokeStatus: (id: string, signal: AbortSignal) =>
+    json<Schema['SmokeStatus']>(`/submissions/${encodeURIComponent(id)}/smoke-tests/latest`, { signal }),
+  validationDatasets: (signal: AbortSignal) =>
+    json<Catalog['datasets']>(`${competitionPath}/datasets?partition=validation`, { signal }),
+  result: (id: string, signal: AbortSignal, auth: boolean) => runPart<Result>(id, 'result', signal, auth),
+  replay: (id: string, signal: AbortSignal, auth: boolean) => runPart<ReplayMarket>(id, 'replay', signal, auth),
+  officialReplay: (id: string, signal: AbortSignal) =>
+    json<ReplayMarket>(`/admin/runs/${encodeURIComponent(id)}/replay`, { signal }),
+  trace: async (id: string, auth: boolean, official: boolean) =>
+    (await request(`${official ? '/admin' : ''}/runs/${encodeURIComponent(id)}/trace`, {
+      credentials: validationCredentials(auth),
+    })).blob(),
   downloadLink: (body: Schema['DatasetDownload'] | Schema['UploadDownload'] | Schema['AttachmentDownload'], csrf: string) =>
     json<Schema['DownloadLink']>('/download-links', post(body, csrf)),
   attempts: (id: string, signal: AbortSignal, auth: boolean) => runPart<Schema['RunAttempt'][]>(id, 'attempts', signal, auth),

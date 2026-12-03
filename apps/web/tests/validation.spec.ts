@@ -29,6 +29,8 @@ test('选版、验证、分区重试与返回工作台', async ({ page }, info) 
         body = run
         break
       case '/runs/run-1': body = run; break
+      case '/runs/run-1/result': body = { adjustments: [], trades: [], equity: [] }; break
+      case '/runs/run-1/replay': body = { days: [], full_quotes: false }; break
       case '/runs/run-1/metrics': body = { net_return: '0.125', max_drawdown: '0.041', initial_cash: '100000', final_equity: '112500', total_fees: '15' }; break
       case '/runs/run-1/equity': body = Array.from({ length: 12 }, (_, i) => ({ trading_date: '2026-10-' + String(i + 1).padStart(2, '0'), equity: 100000 + i * 1100 })); break
       case '/runs/run-1/trades':
@@ -52,6 +54,7 @@ test('选版、验证、分区重试与返回工作台', async ({ page }, info) 
   await page.locator('#start-validation').focus()
   await page.keyboard.press('Enter')
   await expect(page.getByRole('heading', { name: '验证结果' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: '交易回放' })).toBeVisible()
   await expect(page.getByText('+12.5%', { exact: true }).first()).toBeVisible()
   await expect(page.getByText('成交读取失败')).toBeVisible()
   failed = false

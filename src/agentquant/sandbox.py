@@ -3,13 +3,14 @@
 import hashlib
 import io
 import os
-import selectors
 import subprocess
 import tempfile
 import zipfile
 from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
+from queue import Empty, Queue
+from threading import Thread
 from time import monotonic
 from uuid import uuid4
 
@@ -40,48 +41,62 @@ class IsolatedStrategy:
         self.settings = settings
         self.run_deadline = monotonic() + settings.run_seconds
         self.received = bytearray()
+        self.requests: Queue[bytes | None] = Queue(maxsize=1)
+        self.responses: Queue[bytes | Exception] = Queue(maxsize=1)
+        self.io_busy = False
+        self.io_worker = Thread(target=self._communicate, daemon=True, name="strategy-pipes")
+        self.io_worker.start()
 
     def exchange(self, payload: bytes, *, startup: bool = False) -> bytes:
-        maximum = self.settings.message_bytes
-        deadline = min(self.run_deadline, monotonic() + self.settings.step_seconds)
-        if len(payload) > maximum:
+        if len(payload) > self.settings.message_bytes:
             raise SandboxError("strategy input exceeds the configured message limit")
-        data = memoryview(payload + b"\n")
-        with selectors.DefaultSelector() as selector:
-            selector.register(self.process.stdin, selectors.EVENT_WRITE)
-            selector.register(self.process.stdout, selectors.EVENT_READ)
-            while True:
-                remaining = deadline - monotonic()
-                if remaining <= 0:
-                    raise StrategyTimeout
-                events = selector.select(remaining)
-                if not events:
-                    raise StrategyTimeout
-                for key, event in events:
-                    if event == selectors.EVENT_WRITE:
-                        try:
-                            sent = os.write(key.fd, data)
-                        except BrokenPipeError:
-                            selector.unregister(key.fileobj)
-                            continue
-                        data = data[sent:]
-                        if not data:
-                            selector.unregister(key.fileobj)
-                    else:
-                        chunk = os.read(key.fd, min(4096, maximum + 1 - len(self.received)))
-                        if not chunk:
-                            code = self.process.poll()
-                            if code in {125, 126, 127} or startup:
-                                raise SandboxError("strategy container failed to initialize")
-                            raise StrategyProcessError("strategy process exited")
-                        self.received.extend(chunk)
-                        end = self.received.find(b"\n")
-                        if end >= 0:
-                            response = bytes(self.received[:end])
-                            del self.received[:end + 1]
-                            return response
-                        if len(self.received) > maximum:
-                            raise StrategyDecisionError("strategy output exceeds the message limit")
+        remaining = min(self.run_deadline - monotonic(), self.settings.step_seconds)
+        if remaining <= 0:
+            raise StrategyTimeout
+        self.io_busy = True
+        self.requests.put_nowait(payload)
+        try:
+            response = self.responses.get(timeout=remaining)
+        except Empty as error:
+            raise StrategyTimeout from error
+        self.io_busy = False
+        if isinstance(response, EOFError):
+            if self.process.poll() in {125, 126, 127} or startup:
+                raise SandboxError("strategy container failed to initialize") from response
+            raise StrategyProcessError("strategy process exited") from response
+        if isinstance(response, Exception):
+            raise response
+        return response
+
+    def _communicate(self) -> None:
+        # Blocking subprocess pipes work on Windows and Linux. The caller
+        # owns the timeouts and kills the container if an exchange stalls.
+        while (payload := self.requests.get()) is not None:
+            try:
+                pending = memoryview(payload + b"\n")
+                while pending:
+                    pending = pending[os.write(self.process.stdin.fileno(), pending):]
+                response = self._read_response()
+            except OSError:
+                response = EOFError("strategy pipe closed")
+            except (EOFError, StrategyDecisionError) as error:
+                response = error
+            self.responses.put_nowait(response)
+
+    def _read_response(self) -> bytes:
+        maximum = self.settings.message_bytes
+        while True:
+            end = self.received.find(b"\n")
+            if 0 <= end <= maximum:
+                response = bytes(self.received[:end])
+                del self.received[:end + 1]
+                return response
+            if len(self.received) > maximum:
+                raise StrategyDecisionError("strategy output exceeds the message limit")
+            chunk = os.read(self.process.stdout.fileno(), min(4096, maximum + 1 - len(self.received)))
+            if not chunk:
+                raise EOFError("strategy pipe closed")
+            self.received.extend(chunk)
 
     def initialize(self, context: StrategyContext) -> None:
         if self.exchange(context.model_dump_json().encode(), startup=True) != b'{"ready":true}':
@@ -128,17 +143,17 @@ def open_strategy(content: bytes, runtime: ArchiveRuntime) -> Iterator[IsolatedS
         ]
         try:
             process = subprocess.Popen(
-                args, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                args, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, bufsize=0,
             )
         except OSError as error:
             raise SandboxError("could not start Docker") from error
+        strategy = IsolatedStrategy(process, settings)
         try:
-            os.set_blocking(process.stdin.fileno(), False)
-            os.set_blocking(process.stdout.fileno(), False)
-            yield IsolatedStrategy(process, settings)
+            yield strategy
         finally:
-            process.stdin.close()
             try:
+                if not strategy.io_busy:
+                    process.stdin.close()
                 process.wait(timeout=2)
             except subprocess.TimeoutExpired:
                 process.kill()
@@ -148,6 +163,14 @@ def open_strategy(content: bytes, runtime: ArchiveRuntime) -> Iterator[IsolatedS
                     timeout=5, check=False,
                 )
                 if removed.returncode:
-                    raise SandboxError("could not confirm strategy container removal")
+                    remaining = subprocess.run(
+                        [*docker, "container", "ls", "--all", "--quiet", "--filter", f"name=^/{name}$"],
+                        capture_output=True, timeout=5, check=False,
+                    )
+                    if remaining.returncode or remaining.stdout.strip():
+                        raise SandboxError("could not confirm strategy container removal")
             finally:
+                strategy.requests.put(None, timeout=1)
+                strategy.io_worker.join(timeout=2)
+                process.stdin.close()
                 process.stdout.close()

@@ -80,7 +80,7 @@ class DatasetManifest(Contract):
     id: DatasetId
     name: Title
     partition: Partition
-    schema_version: Literal["1"] = "1"
+    schema_version: Literal["1", "3"] = "1"
     source: str
     availability_policy: str
     source_batches: Annotated[tuple[SourceBatch, ...], Field(min_length=1)]
@@ -189,6 +189,18 @@ def write_immutable(path: Path, content: bytes) -> None:
                 raise ValueError(f"published {path.name} is immutable") from None
 
 
+def verify_validation_factors(package: FactorPackage, dataset: Dataset) -> None:
+    published = {(row.trading_date, row.asset_id): row for row in package.rows}
+    for day in dataset.days:
+        for row in day.factors:
+            public_row = published.pop((day.trading_date, row.asset_id), None)
+            values = {column: value for column, value in row.values.items() if column in package.columns}
+            if public_row is None or public_row.available_at != row.available_at or public_row.values != values:
+                raise ValueError(f"validation factors differ for {day.trading_date} / {row.asset_id}")
+    if published:
+        raise ValueError("validation factor package contains rows absent from the evaluation snapshot")
+
+
 def register_dataset(
     manifest: DatasetManifest, *, public: bytes | None, evaluation: bytes | None, quality_report: bytes,
 ) -> None:
@@ -218,6 +230,8 @@ def register_dataset(
             raise ValueError("private trading-date coverage differs from the manifest")
         if dataset.factor_columns != frozenset(manifest.column_dictionary):
             raise ValueError("private factor allowlist differs from the manifest")
+        if public is not None and manifest.partition == "validation":
+            verify_validation_factors(package, dataset)
     root = registry_root()
     for checksum, content in objects:
         if checksum is not None and content is not None:

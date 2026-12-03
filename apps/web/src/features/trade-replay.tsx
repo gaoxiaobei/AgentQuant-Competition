@@ -1,0 +1,530 @@
+import { useEffect, useMemo, useRef, useState } from "react";
+import type { CSSProperties, ReactNode } from "react";
+import { ChartCandlestick, Pause, Play, RotateCcw, SkipBack, SkipForward } from "lucide-react";
+import type { ReplayMarket, Result } from "../api";
+import { Chart, useReplayPalette } from "./replay-chart";
+import "./trade-replay.css";
+
+const cash = new Intl.NumberFormat("zh-CN", {
+  minimumFractionDigits: 2,
+  maximumFractionDigits: 2,
+});
+const integer = new Intl.NumberFormat("zh-CN");
+const signed = (value: number) =>
+  `${value > 0 ? "+" : value < 0 ? "−" : ""}${cash.format(Math.abs(value))}`;
+const profitTone = (value: number) => value > 0 ? "metric-positive" : value < 0 ? "metric-negative" : undefined;
+
+export default function TradeReplay({ market, result, actions }: {
+  market: ReplayMarket;
+  result: Result;
+  actions?: ReactNode;
+}) {
+  return (
+    <section className="replay" aria-label="交易回放">
+      <header className="replay-heading">
+        <div>
+          <ChartCandlestick size={18} aria-hidden="true" />
+          <h2>交易回放</h2>
+        </div>
+        {actions}
+      </header>
+      {market.days.length ? <ReplayPlayer market={market} result={result} />
+        : <p className="replay-empty">暂无回放记录。</p>}
+    </section>
+  );
+}
+
+function ReplayPlayer({
+  market,
+  result,
+}: {
+  market: ReplayMarket;
+  result: Result;
+}) {
+  const [cursor, setCursor] = useState(market.days.length - 1);
+  const [playing, setPlaying] = useState(false);
+  const [speed, setSpeed] = useState(1);
+  const marketPanel = useRef<HTMLDivElement>(null);
+  const palette = useReplayPalette(marketPanel);
+  const assets = useMemo(
+    () =>
+      [
+        ...new Set(
+          market.days.flatMap((day) =>
+            day.quotes.map((quote) => quote.asset_id),
+          ),
+        ),
+      ].sort(),
+    [market],
+  );
+  const [asset, setAsset] = useState(result.trades[0]?.asset_id ?? assets[0]);
+  // Keep the replay scale fixed so advancing one day cannot resize old candles.
+  const priceExtent = useMemo(() => {
+    const prices = market.days.flatMap((day) =>
+      day.quotes
+        .filter((quote) => quote.asset_id === asset && !quote.suspended)
+        .flatMap((quote) =>
+          [quote.open, quote.close]
+            .filter((value) => value != null)
+            .map(Number),
+        ),
+    );
+    prices.push(
+      ...result.trades
+        .filter((trade) => trade.asset_id === asset)
+        .map((trade) => Number(trade.price)),
+    );
+    if (!prices.length) return { min: 0, max: 1 };
+    const low = Math.min(...prices),
+      high = Math.max(...prices);
+    const padding = Math.max((high - low) * 0.12, high * 0.005);
+    return { min: Math.max(0, low - padding), max: high + padding };
+  }, [market, asset, result.trades]);
+  const dates = useMemo(() => market.days.map((day) => day.trading_date), [market]);
+  const tradeDays = useMemo(() => new Set(result.trades.map(trade => trade.trading_date)), [result.trades]);
+  const totalSteps = Math.max(dates.length - 1, 1);
+  const date = dates[cursor];
+  const initial = Number(result.metrics.initial_cash);
+  const equityByDate = useMemo(
+    () => new Map(result.equity.map(point => [point.trading_date, Number(point.equity)])),
+    [result.equity],
+  );
+  const profitExtent = useMemo(() => {
+    let low = 0;
+    let high = 0;
+    for (const equity of equityByDate.values()) {
+      low = Math.min(low, equity - initial);
+      high = Math.max(high, equity - initial);
+    }
+    const padding = Math.max((high - low) * 0.12, 1);
+    return { min: low - padding, max: high + padding };
+  }, [equityByDate, initial]);
+  const account = result.accounts?.find((point) => point.trading_date === date);
+  const equity = equityByDate.get(date) ?? initial;
+  const profit = equity - initial;
+  const dayProfit = equity - (equityByDate.get(dates[cursor - 1]) ?? initial);
+  const historyTrades = result.trades.filter(
+    (trade) => trade.trading_date <= date,
+  );
+  const historyAdjustments = (result.adjustments ?? []).filter(
+    (item) => item.trading_date <= date,
+  );
+  const dayTrades = historyTrades.filter(
+    (trade) => trade.trading_date === date,
+  );
+  const selectedQuote = market.days[cursor].quotes.find(
+    (quote) => quote.asset_id === asset,
+  );
+  const cumulativeFees = historyTrades.reduce(
+    (total, trade) => total + Number(trade.fee),
+    0,
+  ) + historyAdjustments.reduce((total, item) => total + Number(item.tax), 0);
+  const position = account?.positions.find((item) => item.asset_id === asset);
+  const pnl = new Map<string, number>();
+  function addPnl(id: string, change: number) {
+    pnl.set(id, (pnl.get(id) ?? 0) + change);
+  }
+  for (const trade of historyTrades) {
+    addPnl(trade.asset_id, (trade.side === "SELL" ? 1 : -1) * Number(trade.price) * trade.shares - Number(trade.fee));
+  }
+  for (const item of historyAdjustments) addPnl(item.asset_id, Number(item.cash_delta) + Number(item.receivable_delta));
+  const positions = new Map(account?.positions.map(item => [item.asset_id, item]));
+  for (const item of positions.values()) addPnl(item.asset_id, Number(item.market_value ?? 0));
+
+  useEffect(() => {
+    if (!playing) return;
+    const timer = window.setInterval(() => {
+      setCursor((current) => {
+        if (current >= dates.length - 1) return current;
+        return current + 1;
+      });
+    }, 1100 / speed);
+    return () => clearInterval(timer);
+  }, [playing, speed, dates.length]);
+  useEffect(() => {
+    if (cursor === dates.length - 1) setPlaying(false);
+  }, [cursor, dates.length]);
+
+  function togglePlayback() {
+    if (!playing && cursor === dates.length - 1) setCursor(0);
+    setPlaying(!playing);
+  }
+  function seek(next: number) {
+    setPlaying(false);
+    setCursor(Math.max(0, Math.min(dates.length - 1, next)));
+  }
+
+  const candleData = market.days.map((day, index) => {
+    const quote = day.quotes.find((item) => item.asset_id === asset);
+    if (
+      index > cursor ||
+      !quote ||
+      quote.suspended ||
+      quote.open == null ||
+      quote.close == null
+    )
+      return ["-", "-", "-", "-"];
+    const open = Number(quote.open),
+      close = Number(quote.close);
+    return [open, close, Math.min(open, close), Math.max(open, close)];
+  });
+  const markers = (side: "BUY" | "SELL") =>
+    historyTrades
+      .filter((trade) => trade.asset_id === asset && trade.side === side)
+      .map((trade) => [trade.trading_date, Number(trade.price)]);
+  const axis = palette && {
+    axisLine: { lineStyle: { color: palette.grid } },
+    axisTick: { show: false },
+    axisLabel: { color: palette.axis, fontSize: 11, hideOverlap: true },
+    splitLine: { show: false },
+  };
+  const tooltip = palette && {
+    trigger: "axis",
+    renderMode: "richText",
+    confine: true,
+    backgroundColor: palette.surface,
+    borderColor: palette.grid,
+    textStyle: { color: palette.text, fontSize: 12 },
+  };
+  const cursorLine = palette && {
+    silent: true,
+    symbol: "none",
+    label: { show: false },
+    lineStyle: { color: palette.cursor, type: "dashed", width: 1 },
+    data: [{ xAxis: date }],
+  };
+  return (
+    <>
+      <div className="replay-controls">
+        <button
+          className="button primary replay-play"
+          aria-label={playing ? "暂停回放" : "播放回放"}
+          onClick={togglePlayback}
+        >
+          {playing ? <Pause size={16} aria-hidden="true" /> : <Play size={16} fill="currentColor" aria-hidden="true" />}
+          {playing ? "暂停" : cursor === dates.length - 1 ? "播放回放" : "继续"}
+        </button>
+        <button className="replay-icon" aria-label="重新开始" onClick={() => { setCursor(0); setPlaying(true); }}>
+          <RotateCcw size={16} aria-hidden="true" />
+        </button>
+        <button className="replay-icon" aria-label="上一交易日" disabled={cursor === 0} onClick={() => seek(cursor - 1)}>
+          <SkipBack size={16} aria-hidden="true" />
+        </button>
+        <div className="replay-scrubber">
+          <div className="replay-clock">
+            <time dateTime={date} data-testid="replay-date">{date}</time>
+            <span>{cursor + 1} / {dates.length} 个交易日</span>
+          </div>
+          <input type="range" aria-label="回放进度" aria-valuetext={date} min={0} max={dates.length - 1}
+            value={cursor} onChange={(event) => seek(Number(event.target.value))}
+            style={{ "--replay-progress": `${(cursor / totalSteps) * 100}%` } as CSSProperties}
+          />
+          <div className="replay-trade-days" aria-hidden="true">
+            {dates.map((day, index) => tradeDays.has(day) && <i key={day} style={{ left: `${(index / totalSteps) * 100}%` }} />)}
+          </div>
+        </div>
+        <button className="replay-icon" aria-label="下一交易日" disabled={cursor === dates.length - 1} onClick={() => seek(cursor + 1)}>
+          <SkipForward size={16} aria-hidden="true" />
+        </button>
+        <select aria-label="播放速度" value={speed} onChange={(event) => setSpeed(Number(event.target.value))}>
+          <option value={1}>1×</option><option value={2}>2×</option><option value={4}>4×</option>
+        </select>
+      </div>
+      <div className="replay-layout">
+        <div className="replay-market" ref={marketPanel}>
+          {asset && <><div className="replay-quote">
+            <div>
+              <strong>{asset}</strong>
+              <span>
+                {market.full_quotes ? '开收盘价' : '持仓估值与成交价'}
+              </span>
+            </div>
+            <div>
+              <b>
+                {selectedQuote?.close == null
+                  ? "—"
+                  : cash.format(Number(selectedQuote.close))}
+              </b>
+              <span>
+                {selectedQuote?.suspended
+                  ? "停牌"
+                  : market.full_quotes ? `开 ${selectedQuote?.open ?? "—"}` : undefined}
+              </span>
+            </div>
+            <div className="trade-legend">
+              <i className="buy-dot" />
+              买入
+              <i className="sell-dot" />
+              卖出
+            </div>
+          </div>
+          {palette && axis && <Chart
+            label={`${asset} ${market.full_quotes ? '开收盘价' : '持仓估值'}与策略买卖点`}
+            height={285}
+            option={{
+              animation: false,
+              grid: { left: 48, right: 24, top: 18, bottom: 28 },
+              tooltip: {
+                ...tooltip,
+                formatter: (params: unknown) => {
+                  const index = (params as { dataIndex: number }[])[0]
+                    ?.dataIndex;
+                  if (index == null || index > cursor) return "";
+                  const quote = market.days[index].quotes.find(
+                    (item) => item.asset_id === asset,
+                  );
+                  const prices = market.full_quotes
+                    ? `开盘  ${quote?.open ?? "—"}    收盘  ${quote?.close ?? "—"}`
+                    : `持仓估值  ${quote?.close ?? "—"}    订单参考价  ${quote?.open ?? "—"}`;
+                  return `${dates[index]}  ${asset}\n${prices}`;
+                },
+              },
+              xAxis: {
+                ...axis,
+                type: "category",
+                data: dates,
+                axisLabel: { ...axis.axisLabel, formatter: (day: string) => day.slice(5) },
+                boundaryGap: true,
+              },
+              yAxis: {
+                ...axis,
+                ...priceExtent,
+                axisLabel: {
+                  ...axis.axisLabel,
+                  formatter: (value: number) => value.toFixed(2),
+                  showMinLabel: false,
+                  showMaxLabel: false,
+                },
+                type: "value",
+                scale: true,
+                splitLine: { lineStyle: { color: palette.grid, type: "dashed" } },
+              },
+              series: [
+                market.full_quotes ? {
+                  id: "replay-candles",
+                  type: "candlestick",
+                  name: asset,
+                  data: candleData,
+                  barMaxWidth: 18,
+                  itemStyle: {
+                    color: palette.buy,
+                    color0: palette.sell,
+                    borderColor: palette.buy,
+                    borderColor0: palette.sell,
+                  },
+                  markLine: cursorLine,
+                } : {
+                  id: "replay-mark",
+                  type: "line",
+                  name: "持仓估值",
+                  data: market.days.map((day, index) => {
+                    const quote = day.quotes.find(item => item.asset_id === asset);
+                    return index <= cursor && quote?.close != null ? Number(quote.close) : null;
+                  }),
+                  symbol: "circle",
+                  symbolSize: 5,
+                  itemStyle: { color: palette.price },
+                  lineStyle: { color: palette.price, width: 2 },
+                  markLine: cursorLine,
+                },
+                {
+                  id: "replay-buys",
+                  type: "scatter",
+                  name: "买入",
+                  data: markers("BUY"),
+                  symbol: "triangle",
+                  symbolOffset: [0, 15],
+                  symbolSize: 10,
+                  itemStyle: { color: palette.buy },
+                  label: {
+                    show: true,
+                    formatter: "买",
+                    position: "bottom",
+                    color: palette.buy,
+                    fontSize: 10,
+                  },
+                  z: 10,
+                },
+                {
+                  id: "replay-sells",
+                  type: "scatter",
+                  name: "卖出",
+                  data: markers("SELL"),
+                  symbol: "triangle",
+                  symbolRotate: 180,
+                  symbolOffset: [0, -15],
+                  symbolSize: 10,
+                  itemStyle: { color: palette.sell },
+                  label: {
+                    show: true,
+                    formatter: "卖",
+                    position: "top",
+                    color: palette.sell,
+                    fontSize: 10,
+                  },
+                  z: 10,
+                },
+              ],
+            }}
+          />}</>}
+          {!asset && <p className="replay-no-market">本次评测没有持仓估值或成交记录。</p>}
+          <div className="equity-caption">
+            <span>策略累计盈亏</span>
+            <strong className={profitTone(profit)}>
+              {signed(profit)} 元
+            </strong>
+            {asset && <span>持有 {integer.format(position?.shares ?? 0)} 股 {asset}</span>}
+          </div>
+          {palette && axis && <Chart
+            label="策略累计盈亏回放"
+            height={135}
+            option={{
+              animation: false,
+              grid: { left: 48, right: 24, top: 12, bottom: 26 },
+              tooltip: {
+                ...tooltip,
+                valueFormatter: (value: unknown) =>
+                  `${signed(Number(value))} 元`,
+              },
+              xAxis: {
+                ...axis,
+                type: "category",
+                boundaryGap: true,
+                data: dates,
+                axisLabel: { ...axis.axisLabel, formatter: (day: string) => day.slice(5) },
+              },
+              yAxis: {
+                ...axis,
+                ...profitExtent,
+                type: "value",
+                axisLabel: { ...axis.axisLabel, showMinLabel: false, showMaxLabel: false },
+                splitLine: { lineStyle: { color: palette.grid, type: "dashed" } },
+              },
+              series: [
+                {
+                  id: "replay-equity",
+                  type: "line",
+                  data: dates.map((day, index) => {
+                    const value = equityByDate.get(day);
+                    return index <= cursor && value !== undefined ? value - initial : null;
+                  }),
+                  symbol: "none",
+                  lineStyle: { color: palette.profit, width: 2 },
+                  areaStyle: {
+                    opacity: 0.23,
+                    color: { type: "linear", x: 0, y: 0, x2: 0, y2: 1,
+                      colorStops: [{ offset: 0, color: palette.profit }, { offset: 1, color: "transparent" }] },
+                  },
+                  markLine: cursorLine,
+                  markPoint: {
+                    symbol: "circle",
+                    symbolSize: 7,
+                    label: { show: false },
+                    itemStyle: {
+                      color: palette.profit,
+                      borderWidth: 2,
+                      borderColor: palette.surface,
+                    },
+                    data: [{ coord: [date, profit] }],
+                  },
+                },
+              ],
+            }}
+          />}
+        </div>
+        <aside className="replay-account">
+          <div className="account-profit">
+            <span>账户累计盈亏（元）</span>
+            <strong
+              key={date}
+              className={profitTone(profit)}
+              data-testid="replay-profit"
+            >
+              {signed(profit)}
+            </strong>
+            <div>
+              <b className={profitTone(profit)}>
+                {signed((profit / initial) * 100)}%
+              </b>
+              <span>当日 <b className={profitTone(dayProfit)}>{signed(dayProfit)}</b></span>
+            </div>
+          </div>
+          <dl className="account-summary">
+            <div>
+              <dt>总资产</dt>
+              <dd>{cash.format(equity)}</dd>
+            </div>
+            <div>
+              <dt>可用现金</dt>
+              <dd>{cash.format(Number(account?.cash ?? initial))}</dd>
+            </div>
+            <div>
+              <dt>持仓市值</dt>
+              <dd>{account ? cash.format(Number(account.market_value ?? 0)) : "—"}</dd>
+            </div>
+            <div>
+              <dt>累计费用</dt>
+              <dd>{cash.format(cumulativeFees)}</dd>
+            </div>
+            {Number(account?.receivables ?? 0) !== 0 && (
+              <div>
+                <dt>应收权益</dt>
+                <dd>{cash.format(Number(account?.receivables ?? 0))}</dd>
+              </div>
+            )}
+          </dl>
+          <div className="replay-watch-heading">
+            <span>标的 / 持仓</span>
+            <span>累计盈亏</span>
+          </div>
+          <div className="replay-watchlist">
+            {assets.map((id) => {
+              const held = positions.get(id);
+              const shares = held?.shares ?? 0;
+              const value = pnl.get(id) ?? 0;
+              return (
+                <button
+                  key={id}
+                  className={id === asset ? "active" : ""}
+                  aria-pressed={id === asset}
+                  onClick={() => setAsset(id)}
+                >
+                  <div>
+                    <b>{id}</b>
+                    <span>{shares ? `${integer.format(shares)} 股` : "—"}</span>
+                  </div>
+                  <span
+                    data-testid="asset-profit"
+                    data-value={value.toFixed(2)}
+                    className={profitTone(value)}
+                  >
+                    {held && held.market_value == null ? "—" : signed(value)}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </aside>
+      </div>
+      <div className="replay-day-trades" key={date}>
+        <span>当日成交</span>
+        {dayTrades.length ? (
+          dayTrades.map((trade, index) => (
+            <button key={index} onClick={() => setAsset(trade.asset_id)}>
+              <b className={trade.side === "BUY" ? "replay-buy" : "replay-sell"}>
+                {trade.side === "BUY" ? "买入" : "卖出"}
+              </b>
+              {trade.asset_id}
+              <span>
+                {integer.format(trade.shares)} 股 ×{" "}
+                {cash.format(Number(trade.price))}
+              </span>
+            </button>
+          ))
+        ) : (
+          <span className="no-trades">无成交</span>
+        )}
+      </div>
+    </>
+  );
+}

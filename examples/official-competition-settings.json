@@ -1,0 +1,32 @@
+{
+  "official_dataset_id": "example-official-v1",
+  "validation_deadline": "2026-02-02T16:00:00+08:00",
+  "official_first_date": "2026-02-05",
+  "official_last_date": "2026-02-10",
+  "official_trading_dates": ["2026-02-05", "2026-02-06", "2026-02-09", "2026-02-10"],
+  "official_last_decision_at": "2026-02-10T16:00:00+08:00",
+  "official_ready_at": "2026-02-11T16:00:00+08:00",
+  "report_deadline": "2026-02-20T16:00:00+08:00",
+  "daily_validation_limit": 20,
+  "quant_weight_bps": 7000,
+  "trading_rules": {
+    "version": "example-trading-v1",
+    "initial_cash": "100000.00",
+    "fee_bps": "2",
+    "lot_size": 100
+  },
+  "scoring_rules": {
+    "version": "example-scoring-v1",
+    "rubric_version": "example-rubric-v1",
+    "return_intercept": "50",
+    "return_multiplier": "100",
+    "criterion_weights_bps": {
+      "research": 2000,
+      "feedback": 2000,
+      "effectiveness": 2000,
+      "innovation": 2000,
+      "reproducibility": 2000
+    },
+    "tie_breakers": ["net_return", "report_score"]
+  }
+}

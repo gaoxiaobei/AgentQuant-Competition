@@ -25,6 +25,24 @@ export function submissionsQuery(scope: string, offset = 0, limit?: number) {
   })
 }
 
+export function validationDatasetsQuery(scope: string) {
+  return queryOptions({
+    queryKey: ['participant', scope, 'validation-datasets'],
+    queryFn: ({ signal }) => api.validationDatasets(signal),
+    enabled: scope !== 'demo',
+    staleTime: 60_000,
+  })
+}
+
+export function smokeQuery(scope: string, submissionId?: string) {
+  return queryOptions({
+    queryKey: ['participant', scope, 'smoke', submissionId],
+    queryFn: ({ signal }) => api.smokeStatus(submissionId!, signal),
+    enabled: scope !== 'demo' && !!submissionId,
+    refetchInterval: ({ state }) => isPending(state.data?.latest ?? undefined) ? 1500 : false,
+  })
+}
+
 export function runQuery(scope: string, id: string) {
   return queryOptions({
     queryKey: ['participant', scope, 'runs', id],

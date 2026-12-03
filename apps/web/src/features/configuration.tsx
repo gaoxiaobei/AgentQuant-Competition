@@ -3,7 +3,7 @@ import { useMutation } from '@tanstack/react-query'
 import { useState } from 'react'
 import { formatTime } from '../format'
 import { api } from '../api'
-import type { Schema } from '../api'
+import type { CompetitionSettings, Schema } from '../api'
 import { Feedback } from '../ui'
 
 export function RegistrationInvites({ csrf }: { csrf: string }) {
@@ -20,6 +20,28 @@ export function RegistrationInvites({ csrf }: { csrf: string }) {
   </details>
 }
 
+const rehearsalDataset = 'synthetic-official-v1'
+
+function parseOfficialSettings(text: string): CompetitionSettings | undefined {
+  try {
+    const settings: Partial<CompetitionSettings> | null = JSON.parse(text)
+    if (!settings || typeof settings.official_dataset_id !== 'string'
+      || !/^[a-z0-9][a-z0-9_-]{0,63}$/.test(settings.official_dataset_id)
+      || settings.official_dataset_id === rehearsalDataset || settings.official_dataset_id === 'synthetic-v1'
+      || typeof settings.trading_rules?.version !== 'string' || !settings.trading_rules.version.trim()
+      || typeof settings.scoring_rules?.version !== 'string' || !settings.scoring_rules.version.trim()
+      || settings.trading_rules.version === 'demo-v1' || settings.scoring_rules.version === 'demo-score-v1'
+      || typeof settings.official_first_date !== 'string' || typeof settings.official_last_date !== 'string'
+      || !Array.isArray(settings.official_trading_dates) || settings.official_trading_dates.length < 2
+      || !Number.isInteger(settings.daily_validation_limit) || !Number.isInteger(settings.quant_weight_bps)
+      || ![settings.validation_deadline, settings.official_ready_at, settings.official_last_decision_at, settings.report_deadline]
+        .every(value => typeof value === 'string' && Number.isFinite(Date.parse(value)))) return undefined
+    return settings as CompetitionSettings
+  } catch {
+    return undefined
+  }
+}
+
 function optionalJson<T>(data: FormData, key: string): T | undefined {
   const text = String(data.get(key) ?? '').trim()
   if (!text) return
@@ -28,15 +50,20 @@ function optionalJson<T>(data: FormData, key: string): T | undefined {
 
 export function Configuration({ csrf, refresh }: { csrf: string; refresh: () => Promise<unknown> }) {
   const { t } = useLanguage()
+  const [mode, setMode] = useState('')
+  const [configuration, setConfiguration] = useState('')
+  const official = mode === 'official' ? parseOfficialSettings(configuration) : undefined
   const configure = useMutation({
     mutationFn: (form: FormData) => {
+      if (mode === 'official' && official) return api.configure(official, csrf)
+      if (mode !== 'rehearsal') throw new Error(t("请检查正式配置"))
       const field = (key: string) => String(form.get(key) ?? '').trim()
       const time = (key: string) => field(key) ? field(key) + ':00+08:00' : undefined
       return api.configure({
         validation_deadline: time('deadline')!, official_ready_at: time('ready')!,
         daily_validation_limit: Number(field('limit')), max_worker_attempts: Number(field('attempts')),
         quant_weight_bps: Math.round(Number(field('weight')) * 100),
-        official_dataset_id: field('dataset') || undefined,
+        official_dataset_id: rehearsalDataset,
         official_first_date: field('first') || undefined, official_last_date: field('last') || undefined,
         report_deadline: time('report'), report_supplement_deadline: time('supplement'),
         trading_rules: optionalJson<Schema['Rules-Input']>(form, 'trading'),
@@ -49,19 +76,28 @@ export function Configuration({ csrf, refresh }: { csrf: string; refresh: () => 
     e.preventDefault()
     if (window.confirm(t("确认启用赛事配置？生效后将锁定。"))) configure.mutate(new FormData(e.currentTarget))
   }}>
-    <h2>{t("赛程与配额")}</h2><div className="fields-grid">
+    <h2>{t("赛程与配额")}</h2>
+    <label>{t("赛事模式")}<select required value={mode} onChange={e => { setMode(e.target.value); configure.reset() }} disabled={configure.isPending}>
+      <option value="">{t("请选择")}</option><option value="rehearsal">{t("人工行情演练")}</option><option value="official">{t("正式比赛")}</option>
+    </select></label>
+    {mode === 'official' && <>
+      <label>{t("正式配置 JSON")}<textarea required rows={8} value={configuration} onChange={e => setConfiguration(e.target.value)} spellCheck={false} /></label>
+      {configuration.trim() && !official && <p role="status">{t("请检查正式配置")}</p>}
+      {official && <p>{t("正式数据")} · <code>{official.official_dataset_id}</code> · {official.trading_rules?.version} · {official.scoring_rules?.version}</p>}
+    </>}
+    {mode === 'rehearsal' && <><div className="fields-grid">
       <label>{t("验证截止（北京时间）")}<input type="datetime-local" name="deadline" required /></label>
       <label>{t("正式数据就绪（北京时间）")}<input type="datetime-local" name="ready" required /></label>
       <label>{t("每队每日验证上限")}<input type="number" name="limit" min="1" max="1000" defaultValue="20" required /></label>
       <label>{t("最大执行尝试次数")}<input type="number" name="attempts" min="1" max="10" defaultValue="2" required /></label>
       <label>{t("量化权重（%）")}<input type="number" name="weight" min=".01" max="99.99" step=".01" required /></label>
     </div><details><summary>{t("正式数据、报告窗口与规则版本")}</summary><div className="fields-grid">
-      <label>{t("正式数据 ID")}<input name="dataset" /></label>
+      <p>{t("正式数据 ID")} · <code>{rehearsalDataset}</code></p>
       <label>{t("首个交易日")}<input type="date" name="first" /></label><label>{t("最后交易日")}<input type="date" name="last" /></label>
       <label>{t("报告截止（北京时间）")}<input type="datetime-local" name="report" /></label>
       <label>{t("补交截止（北京时间）")}<input type="datetime-local" name="supplement" /></label>
       <label>{t("交易规则 JSON")}<textarea name="trading" rows={4} /></label><label>{t("评分规则 JSON")}<textarea name="scoring" rows={4} /></label>
-    </div></details>
-    {configure.error && <Feedback error={configure.error} />}<button className="button primary" disabled={configure.isPending}>{t("启用赛事配置")}</button>
+    </div></details></>}
+    {configure.error && <Feedback error={configure.error} />}<button className="button primary" disabled={configure.isPending || !mode || (mode === 'official' && !official)}>{t("启用赛事配置")}</button>
   </form>
 }

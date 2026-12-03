@@ -10,6 +10,7 @@ import { formatPercent, formatTime } from '../format'
 import { competitionQuery, isPending } from '../queries'
 import { Feedback, Loading } from '../ui'
 import { CompetitionStatus, useCompetition } from './competition-status'
+import { ResultReplay } from './result-replay'
 
 export function AdminCompetition() {
   const { t } = useLanguage()
@@ -166,6 +167,7 @@ export function OfficialBatch() {
           {result.isPending && <Loading>{t("正在读取正式结果…")}</Loading>}
           {result.error && <Feedback error={result.error} retry={() => void result.refetch()} />}
           {result.data && <p>{t("净收益率")} {formatPercent(result.data.metrics.net_return)} {t("· 最大回撤")} {formatPercent(result.data.metrics.max_drawdown)} · {result.data.trades.length} {t("笔成交")}</p>}
+          {result.data && <ResultReplay key={resultId} scope={`admin:${id}`} runId={resultId} officialResult={result.data} />}
         </section>}
       </section>}
     </>

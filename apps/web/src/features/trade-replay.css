@@ -1,0 +1,223 @@
+.replay {
+  --border: var(--edge);
+  --surface: var(--panel);
+  --subtle: var(--raised);
+  --lift: 0 4px 16px var(--shadow);
+  --aq-font-mono: ui-monospace, monospace;
+  --aq-color-surface-hover: var(--raised);
+  --ease-out: ease-out;
+  --replay-price: #235b95;
+  --replay-profit-line: #137c70;
+  --replay-buy: #ad3f29;
+  --replay-sell: #127362;
+  --replay-cursor: #657d97;
+  --replay-gutter: 22px;
+  margin-block: 20px;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: var(--lift);
+}
+
+:root[data-theme="dark"] .replay {
+  --replay-price: #8cbcff;
+  --replay-profit-line: #7ee4ce;
+  --replay-buy: #ffad97;
+  --replay-sell: #78dac5;
+  --replay-cursor: #9bb2c8;
+}
+
+.replay-heading, .replay-controls {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 14px var(--replay-gutter);
+  border-bottom: 1px solid var(--border);
+}
+.replay-heading { justify-content: space-between; }
+.replay-heading > div, .replay-quote, .trade-legend, .equity-caption {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.replay-heading svg { color: var(--replay-profit-line); flex: none; }
+.replay-heading .button { min-height: 36px; }
+
+.replay-controls { background: var(--subtle); }
+.replay-play { flex: none; min-width: 106px; }
+.replay-icon {
+  display: grid;
+  place-items: center;
+  min-width: 38px;
+  min-height: 40px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  color: var(--ink);
+  background: transparent;
+}
+.replay-icon:disabled { opacity: .48; }
+.replay-icon:hover:not(:disabled) { background: var(--surface); border-color: var(--border); }
+.replay-controls select { width: 67px; min-width: 0; padding-inline: 8px; }
+.replay-scrubber { position: relative; flex: 1; min-width: 6rem; padding: 0 0 6px; }
+.replay-clock {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 0 8px;
+  color: var(--muted);
+  font-size: .75rem;
+}
+.replay-clock time { color: var(--ink); font-variant-numeric: tabular-nums; font-weight: 650; }
+.replay-scrubber input {
+  appearance: none;
+  display: block;
+  min-height: 0;
+  width: 100%;
+  height: 20px;
+  padding: 0;
+  margin: 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+}
+.replay-scrubber input::-webkit-slider-runnable-track {
+  height: 4px;
+  border-radius: 8px;
+  background: linear-gradient(to right, var(--replay-profit-line) var(--replay-progress), var(--control) var(--replay-progress));
+}
+.replay-scrubber input::-moz-range-track { height: 4px; border-radius: 8px; background: var(--control); }
+.replay-scrubber input::-moz-range-progress { height: 4px; border-radius: 8px; background: var(--replay-profit-line); }
+.replay-scrubber input::-webkit-slider-thumb {
+  appearance: none;
+  margin-top: -5px;
+  width: 14px;
+  height: 14px;
+  border: 2px solid var(--surface);
+  background: var(--replay-profit-line);
+  border-radius: 50%;
+  box-shadow: 0 0 0 1px var(--replay-profit-line);
+}
+.replay-scrubber input::-moz-range-thumb {
+  width: 10px;
+  height: 10px;
+  border: 2px solid var(--surface);
+  background: var(--replay-profit-line);
+  border-radius: 50%;
+  box-shadow: 0 0 0 1px var(--replay-profit-line);
+}
+.replay-trade-days { position: relative; margin-inline: 7px; pointer-events: none; }
+.replay-trade-days i { position: absolute; width: 2px; height: 4px; background: var(--replay-buy); }
+
+.replay-layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(232px, 28%); }
+.replay-market { min-width: 0; padding: 20px var(--replay-gutter) 8px; }
+.replay-quote { flex-wrap: wrap; gap: 8px 20px; padding-bottom: 5px; }
+.replay-quote > div:first-child { display: grid; gap: 2px; }
+.replay-quote > div:nth-child(2) { display: flex; gap: 7px; align-items: baseline; }
+.replay-quote strong { font: 650 1.1rem var(--aq-font-mono); overflow-wrap: anywhere; }
+.replay-quote b { font-size: 1.45rem; font-variant-numeric: tabular-nums; }
+.replay-quote span, .trade-legend { color: var(--muted); font-size: .75rem; }
+.trade-legend { margin-inline-start: auto; gap: 6px; }
+.trade-legend i { width: 7px; height: 7px; border-radius: 50%; }
+.trade-legend .sell-dot { margin-inline-start: 4px; }
+.buy-dot { background: var(--replay-buy); }
+.sell-dot { background: var(--replay-sell); }
+.replay-buy { color: var(--replay-buy); }
+.replay-sell { color: var(--replay-sell); }
+.equity-caption {
+  border-top: 1px solid var(--border);
+  padding-top: 12px;
+  gap: 2px 9px;
+  flex-wrap: wrap;
+  color: var(--muted);
+  font-size: .78rem;
+}
+.equity-caption > strong { font-variant-numeric: tabular-nums; }
+.equity-caption > span:last-child:not(:first-child) { margin-inline-start: auto; }
+
+.replay-account {
+  background: linear-gradient(155deg, color-mix(in srgb, var(--replay-profit-line) 9%, var(--surface)), var(--surface) 60%);
+  border-inline-start: 1px solid var(--border);
+  min-width: 0;
+  padding: 20px var(--replay-gutter) 16px;
+}
+.account-profit > span { color: var(--muted); font-size: .78rem; }
+.account-profit > strong {
+  display: block;
+  margin-block: 4px 8px;
+  font-size: clamp(1.6rem, 2.3vw, 2.45rem);
+  font-weight: 730;
+  line-height: 1.12;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.account-profit > div { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 4px; font-size: .8rem; color: var(--muted); }
+.account-summary {
+  display: grid;
+  gap: 6px;
+  margin-block: 16px;
+  padding-block: 12px;
+  border-block: 1px solid var(--border);
+}
+.account-summary > div, .replay-watch-heading { display: flex; justify-content: space-between; gap: 10px; }
+.account-summary dd { font-size: .81rem; font-variant-numeric: tabular-nums; text-align: right; overflow-wrap: anywhere; }
+.replay-watch-heading { color: var(--muted); font-size: .73rem; margin-bottom: 6px; }
+.replay-watchlist { display: grid; gap: 3px; max-height: 214px; overflow-y: auto; scrollbar-width: thin; }
+.replay-watchlist button, .replay-day-trades button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--ink);
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  padding: 6px 9px;
+  min-height: 36px;
+  font-size: .76rem;
+}
+.replay-watchlist button { min-width: 0; justify-content: space-between; background: transparent; border-color: transparent; }
+.replay-watchlist button.active, .replay-watchlist button:hover { background: var(--surface); border-color: var(--border); }
+.replay-watchlist button.active { box-shadow: inset 2px 0 var(--replay-price); }
+.replay-watchlist button > div { display: flex; gap: 3px 7px; flex-wrap: wrap; min-width: 0; }
+.replay-watchlist b { overflow-wrap: anywhere; }
+.replay-watchlist button > div > span, .replay-day-trades button > span { color: var(--muted); }
+.replay-watchlist button > span { font-variant-numeric: tabular-nums; }
+
+.replay-day-trades {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 58px;
+  padding: 10px var(--replay-gutter);
+  border-top: 1px solid var(--border);
+  overflow-x: auto;
+}
+.replay-day-trades > span { color: var(--muted); font-size: .78rem; white-space: nowrap; }
+.replay-day-trades button { flex: none; background: var(--subtle); }
+.replay-day-trades button:hover { background: var(--aq-color-surface-hover); }
+.replay-empty, .replay-no-market { color: var(--muted); padding: 24px var(--replay-gutter); }
+
+@media (prefers-reduced-motion: no-preference) {
+  .replay-day-trades button { animation: trade-arrive 210ms var(--ease-out) both; }
+  .account-profit > strong { animation: profit-update 200ms var(--ease-out) both; transform-origin: left; }
+  @keyframes trade-arrive { from { opacity: 0; transform: translateX(5px); } }
+  @keyframes profit-update { from { opacity: .72; transform: translateY(2px); } }
+}
+@media (max-width: 970px) {
+  .replay-layout { grid-template-columns: minmax(0, 1fr); }
+  .replay-account { border-inline-start: 0; border-top: 1px solid var(--border); }
+}
+@media (max-width: 620px) {
+  .replay { --replay-gutter: 13px; }
+  .replay-controls { flex-wrap: wrap; gap: 6px; }
+  .replay-scrubber { flex: 0 0 100%; order: 1; }
+  .replay-controls select { margin-inline-start: auto; }
+  .replay-quote { gap: 5px 12px; }
+  .trade-legend { margin-inline-start: 0; }
+}
+@media (forced-colors: active) {
+  .replay-scrubber input { appearance: auto; }
+  .replay-watchlist button.active { outline: 1px solid Highlight; outline-offset: -1px; }
+}

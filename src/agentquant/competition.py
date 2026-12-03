@@ -24,6 +24,7 @@ from .trading_rules import Rules
 
 COMPETITION_ID = "track-2"
 TIMEZONE = timezone(timedelta(hours=8))
+MARKET_CLOSE = time(15)
 router = APIRouter(prefix="/api/v1", tags=["competition"])
 
 SCHEMA = """
@@ -83,6 +84,8 @@ class CompetitionSettings(Contract):
     official_dataset_id: DatasetId = OFFICIAL_DATASET_ID
     official_first_date: date | None = None
     official_last_date: date | None = None
+    official_trading_dates: Annotated[tuple[date, ...], Field(min_length=2)] | None = None
+    official_last_decision_at: AwareDatetime | None = None
     report_deadline: AwareDatetime | None = None
     report_supplement_deadline: AwareDatetime | None = None
     scoring_rules: ScoringRules | None = None
@@ -98,9 +101,9 @@ class CompetitionSettings(Contract):
         ):
             raise ValueError("the supplementary deadline must follow the report deadline")
         if self.official_dataset_id != OFFICIAL_DATASET_ID:
-            if self.trading_rules is None or self.trading_rules.version == RULES_VERSION:
+            if self.trading_rules is None or not self.trading_rules.version.strip() or self.trading_rules.version == RULES_VERSION:
                 raise ValueError("registered official datasets require versioned trading rules")
-            if self.scoring_rules is None or self.scoring_rules.version == DEMO_SCORING.version:
+            if self.scoring_rules is None or not self.scoring_rules.version.strip() or self.scoring_rules.version == DEMO_SCORING.version:
                 raise ValueError("registered official datasets require versioned scoring rules")
             if self.report_deadline is None:
                 raise ValueError("registered official datasets require an approved report deadline")
@@ -110,6 +113,31 @@ class CompetitionSettings(Contract):
                 raise ValueError("the official window must follow the validation deadline")
             if self.official_last_date > self.official_ready_at.astimezone(TIMEZONE).date():
                 raise ValueError("official data cannot be ready before the last trading date")
+            if self.official_trading_dates is not None:
+                dates = self.official_trading_dates
+                if dates != tuple(sorted(set(dates))) or (dates[0], dates[-1]) != (self.official_first_date, self.official_last_date):
+                    raise ValueError("official trading dates must be unique, ordered, and match the approved boundaries")
+            if self.official_last_decision_at is not None:
+                market_close = datetime.combine(self.official_last_date, MARKET_CLOSE, TIMEZONE)
+                if (self.official_last_decision_at.astimezone(TIMEZONE).date() != self.official_last_date
+                        or self.official_last_decision_at < market_close):
+                    raise ValueError("last-day decision cutoff must be on the final trading date at or after market close")
+                if self.official_ready_at < self.official_last_decision_at:
+                    raise ValueError("official data cannot be ready before the approved last-day decision cutoff")
+        return self
+
+
+class CompetitionConfiguration(CompetitionSettings):
+    official_dataset_id: DatasetId
+
+    @model_validator(mode="after")
+    def require_official_calendar(self):
+        if self.official_dataset_id == DATASET_ID:
+            raise ValueError("the validation fixture cannot be used as official data")
+        if self.official_dataset_id != OFFICIAL_DATASET_ID and (
+            self.official_trading_dates is None or self.official_last_decision_at is None
+        ):
+            raise ValueError("registered official datasets require the full trading calendar and last-day decision cutoff")
         return self
 
 
@@ -301,7 +329,7 @@ def get_competition(competition_id: str, request: Request, jobs: Store) -> Compe
 
 
 @router.put("/admin/competitions/{competition_id}", operation_id="configureCompetition")
-def configure(competition_id: str, data: CompetitionSettings, current: Authenticated,
+def configure(competition_id: str, data: CompetitionConfiguration, current: Authenticated,
               request: Request, jobs: Store) -> CompetitionState:
     ensure_competition(competition_id)
     organizer = require_role(current, "organizer")
@@ -320,12 +348,15 @@ def configure(competition_id: str, data: CompetitionSettings, current: Authentic
 
 
 @router.get("/competitions/{competition_id}/datasets", operation_id="listDatasets")
-def list_datasets(competition_id: str, current: Authenticated) -> tuple[CatalogEntry, ...]:
+def list_datasets(competition_id: str, current: Authenticated,
+                  partition: Literal["training", "validation"] | None = None) -> tuple[CatalogEntry, ...]:
     ensure_competition(competition_id)
     team = require_team(current)
     try:
-        return CATALOG.datasets + tuple(
+        bundled = () if partition == "training" else CATALOG.datasets
+        return bundled + tuple(
             CatalogEntry(id=item.id, name=item.name) for item in published_manifests(team)
+            if partition is None or item.partition == partition
         )
     except MarketDataError as error:
         raise ApiError(503, "DATASET_UNAVAILABLE", "数据目录暂不可用") from error
@@ -488,21 +519,29 @@ def batch_response(db: Connection, batch) -> OfficialBatch:
     )
 
 
-def verified_official_hash(dataset_id: str, settings: CompetitionSettings) -> str:
+def verified_official_hash(dataset_id: str, settings: CompetitionSettings, now: datetime) -> str:
     try:
         if dataset_id == OFFICIAL_DATASET_ID:
             checksum = sha256(dataset_bytes(dataset_id)).hexdigest()
         else:
             manifest = load_manifest(dataset_id)
             if (manifest is None or manifest.partition != "official" or not manifest.evaluation_sha256
-                    or manifest.trading_dates[0] != settings.official_first_date
-                    or manifest.trading_dates[-1] != settings.official_last_date):
+                    or manifest.trading_dates != settings.official_trading_dates
+                    or settings.official_last_decision_at is None
+                    or now < max(settings.official_ready_at, settings.official_last_decision_at)):
                 raise MarketDataError("official manifest does not match the approved schedule")
+            if any(batch.arrived_at > now for batch in manifest.source_batches):
+                raise MarketDataError("official source batches have not all arrived")
             report = QualityReport.model_validate_json(read_object(manifest.quality_report_sha256))
             if report.dataset_id != dataset_id:
                 raise MarketDataError("quality report does not match the official version")
             checksum = manifest.evaluation_sha256
-        load_dataset(dataset_id, checksum)
+        dataset = load_dataset(dataset_id, checksum)
+        if dataset_id != OFFICIAL_DATASET_ID and (
+            tuple(day.trading_date for day in dataset.days) != settings.official_trading_dates
+            or dataset.days[-1].decision_at != settings.official_last_decision_at
+        ):
+            raise MarketDataError("official snapshot does not match the approved calendar and final cutoff")
         return checksum
     except (MarketDataError, ValidationError) as error:
         raise ApiError(409, "OFFICIAL_DATA_NOT_READY", "正式快照或质量报告未通过核验") from error
@@ -515,7 +554,7 @@ def start_official_batch(
     receipts = db.execute("SELECT receipt FROM freeze_records ORDER BY team_id").fetchall()
     if not receipts:
         raise ApiError(409, "NO_FROZEN_ENTRIES", "没有已冻结的参赛提交")
-    dataset_hash = verified_official_hash(dataset_id, settings)
+    dataset_hash = verified_official_hash(dataset_id, settings, now)
     batch_id = str(uuid4())
     batch = db.execute(
         """INSERT INTO official_batches (id, competition_id, dataset_sha256, created_at, dataset_id, supersedes, reason)
@@ -587,16 +626,20 @@ def get_batch(batch_id: UUID, current: Authenticated, jobs: Store) -> OfficialBa
 
 @router.get("/admin/runs/{run_id}/result", operation_id="getOfficialResult")
 def official_result(run_id: UUID, current: Authenticated, jobs: Store) -> EvaluationResult:
+    return successful_official_run(run_id, current, jobs)[1]
+
+
+def successful_official_run(run_id: UUID, current: Session, jobs: JobStore) -> tuple[Run, EvaluationResult]:
     require_role(current, "organizer")
     with jobs.connect() as db:
         row = db.execute(
-            "SELECT r.result FROM runs r JOIN official_runs o ON o.run_id = r.id WHERE r.id = ?", (str(run_id),),
+            "SELECT r.* FROM runs r JOIN official_runs o ON o.run_id = r.id WHERE r.id = ?", (str(run_id),),
         ).fetchone()
     if row is None:
         raise ApiError(404, "RUN_NOT_FOUND", "该正式任务不存在")
     if row["result"] is None:
         raise ApiError(409, "RESULT_UNAVAILABLE", "该任务暂无成功结果")
-    return EvaluationResult.model_validate_json(row["result"])
+    return read_run(row), EvaluationResult.model_validate_json(row["result"])
 
 
 @router.post("/admin/runs/{run_id}/retry", status_code=202, operation_id="retryOfficialRun")

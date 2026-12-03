@@ -18,10 +18,12 @@ npm --prefix apps/web run dev
 | 文件 | 职责 |
 | --- | --- |
 | `src/layout.tsx`、`src/main.tsx` | 公共导航、移动端抽屉、权限路由与页面入口 |
-| `src/ui-tokens.css`、`src/styles.css` | 深色主题、Tailwind 与响应式布局。主题入口是 HTML 根元素的 `data-theme` |
+| `src/ui-tokens.css`、`src/styles.css` | 深浅主题、Tailwind 与响应式布局。主题入口是 HTML 根元素的 `data-theme` |
 | `src/api.ts`、`src/api.generated.ts` | HTTP 传输与 OpenAPI 类型；契约更新后运行 `npm --prefix apps/web run generate:api` |
 | `src/session.ts`、`src/queries.ts` | 身份切换、按队伍隔离的查询、轮询与缓存失效 |
 | `src/features/` | 工作台、结果、赛程、数据、队伍、ZIP、最终选择、报告、评审与组织者页面 |
+
+顶栏提供深浅主题和简体中文、繁體中文、English 切换。默认深色和简体中文，浏览器在本地保存选择。界面文案与日期格式跟随语言，赛程统一使用北京时间。语言资源位于 `src/locales/`。
 
 ## 与后端的约定
 

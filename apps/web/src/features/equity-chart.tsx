@@ -1,3 +1,4 @@
+import { useLanguage } from '../i18n'
 import { LineChart } from 'echarts/charts'
 import { GridComponent, TooltipComponent } from 'echarts/components'
 import { init, use } from 'echarts/core'
@@ -9,9 +10,8 @@ import { formatMoney } from '../format'
 
 use([LineChart, GridComponent, TooltipComponent, CanvasRenderer])
 
-const axisNumber = new Intl.NumberFormat('zh-CN', { maximumFractionDigits: 2 })
-
 export default function EquityChart({ points }: { points: Result['equity'] }) {
+  const { t, language } = useLanguage()
   const container = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
@@ -19,6 +19,7 @@ export default function EquityChart({ points }: { points: Result['equity'] }) {
     if (!element) return
 
     const chart = init(element)
+    const axisNumber = new Intl.NumberFormat(language, { maximumFractionDigits: 2 })
     const applyTheme = () => {
       const css = getComputedStyle(element)
       const axis = css.getPropertyValue('--aq-color-chart-axis').trim()
@@ -52,7 +53,7 @@ export default function EquityChart({ points }: { points: Result['equity'] }) {
       },
       series: [{
         type: 'line',
-        name: '净值',
+        name: t("净值"),
         data: points.map((point) => Number(point.equity)),
         lineStyle: { color: line, width: 2 },
         itemStyle: { color: line },
@@ -72,7 +73,7 @@ export default function EquityChart({ points }: { points: Result['equity'] }) {
       theme.disconnect()
       chart.dispose()
     }
-  }, [points])
+  }, [points, language])
 
   return <div ref={container} className="equity-chart" aria-hidden="true" />
 }

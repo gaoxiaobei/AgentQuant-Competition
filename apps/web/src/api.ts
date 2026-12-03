@@ -1,3 +1,4 @@
+import { translate } from './i18n'
 import type { components } from './api.generated'
 
 export type Schema = components['schemas']
@@ -31,7 +32,7 @@ async function request(path: string, init?: RequestInit): Promise<Response> {
   if (!response.ok) {
     const error = await response.json().catch(() => null)
     const message = typeof error?.message === 'string' ? error.message : (
-      response.status === 422 ? '请检查输入字段' : `请求失败（${response.status}），请重试`
+      response.status === 422 ? translate("请检查输入字段") : translate("请求失败（{0}），请重试", response.status)
     )
     throw new ApiError(response.status, message, typeof error?.code === 'string' ? error.code : undefined)
   }

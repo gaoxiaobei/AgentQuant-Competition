@@ -1,3 +1,4 @@
+import { useLanguage } from '../i18n'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { Link, useOutletContext, useParams } from 'react-router-dom'
@@ -10,6 +11,7 @@ import { Feedback, Loading } from '../ui'
 import { useCompetition } from './competition-status'
 
 export function Reports() {
+  const { t } = useLanguage()
   const { scope, csrf } = useOutletContext<ValidationAccess>()
   const client = useQueryClient()
   const competition = useCompetition()
@@ -43,36 +45,36 @@ export function Reports() {
     onSettled: () => client.invalidateQueries({ queryKey: key }),
   })
   return <>
-    <header className="page-heading"><h1>我的报告</h1></header>
+    <header className="page-heading"><h1>{t("我的报告")}</h1></header>
     <div className="workspace-grid"><section className="panel">
-      <h2>提交新版本</h2>
+      <h2>{t("提交新版本")}</h2>
       {competition.query.isError && <Feedback error={competition.query.error} retry={() => void competition.query.refetch()} />}
       {receipt.isError && <Feedback error={receipt.error} retry={() => void receipt.refetch()} />}
-      {!canSubmit && <p className="muted">{phase === 'published' ? '榜单已发布，报告已锁定。' : closed ? '报告窗口已截止。' : '取得冻结回执后可提交。'} <Link to="/final-submission">查看回执</Link></p>}
+      {!canSubmit && <p className="muted">{phase === 'published' ? t("榜单已发布，报告已锁定。") : closed ? t("报告窗口已截止。") : t("取得冻结回执后可提交。")} <Link to="/final-submission">{t("查看回执")}</Link></p>}
       <form className="submission-form" onSubmit={event => {
         event.preventDefault()
         if (canSubmit && title.trim() && body.trim() && !save.isPending && !attach.isPending
-          && (!save.error || window.confirm('请先核对历史。确认提交一个新版本？'))) save.mutate()
+          && (!save.error || window.confirm(t("请先核对历史。确认提交一个新版本？")))) save.mutate()
       }}>
-        <label>标题<input required maxLength={80} value={title} onChange={event => setTitle(event.target.value)} disabled={!canSubmit || save.isPending} /></label>
-        <label>正文<textarea required maxLength={50000} rows={8} value={body} onChange={event => setBody(event.target.value)} disabled={!canSubmit || save.isPending} /></label>
-        <label>添加附件（每个最多 8 MiB，最多 10 个）<input type="file" disabled={!canSubmit || save.isPending || attach.isPending || attachments.length >= 10}
+        <label>{t("标题")}<input required maxLength={80} value={title} onChange={event => setTitle(event.target.value)} disabled={!canSubmit || save.isPending} /></label>
+        <label>{t("正文")}<textarea required maxLength={50000} rows={8} value={body} onChange={event => setBody(event.target.value)} disabled={!canSubmit || save.isPending} /></label>
+        <label>{t("添加附件（每个最多 8 MiB，最多 10 个）")}<input type="file" disabled={!canSubmit || save.isPending || attach.isPending || attachments.length >= 10}
           onChange={e => { const file = e.target.files?.[0]; if (file) attach.mutate(file); e.target.value = '' }} /></label>
-        {attach.isPending && <Loading>正在上传附件…</Loading>}{attach.error && <Feedback error={attach.error} />}
+        {attach.isPending && <Loading>{t("正在上传附件…")}</Loading>}{attach.error && <Feedback error={attach.error} />}
         {attachments.map(item => <div key={item.id} className="row-actions">{item.name}
-          <button type="button" className="button" disabled={save.isPending} onClick={() => setAttachments(list => list.filter(a => a.id !== item.id))}>移除</button></div>)}
+          <button type="button" className="button" disabled={save.isPending} onClick={() => setAttachments(list => list.filter(a => a.id !== item.id))}>{t("移除")}</button></div>)}
         {save.error && <Feedback error={save.error} />}
-        {save.data && <p role="status">报告 v{save.data.version} 已保存。</p>}
-        <button className="button primary" disabled={!canSubmit || !title.trim() || !body.trim() || attach.isPending || save.isPending}>提交报告</button>
+        {save.data && <p role="status">{t("报告 v")}{save.data.version} {t("已保存。")}</p>}
+        <button className="button primary" disabled={!canSubmit || !title.trim() || !body.trim() || attach.isPending || save.isPending}>{t("提交报告")}</button>
       </form>
     </section>
     <section className="panel final-panel">
-      <h2>报告历史</h2>
-      {reports.isPending && <Loading>正在读取报告…</Loading>}
+      <h2>{t("报告历史")}</h2>
+      {reports.isPending && <Loading>{t("正在读取报告…")}</Loading>}
       {reports.error && <Feedback error={reports.error} retry={() => void reports.refetch()} />}
-      {reports.data?.length === 0 && <p className="empty">暂无报告。</p>}
+      {reports.data?.length === 0 && <p className="empty">{t("暂无报告。")}</p>}
       {reports.data?.map(report => <details key={report.id}>
-        <summary>{report.title} · v{report.version} · {formatTime(report.created_at)}（北京时间）</summary>
+        <summary>{report.title} · v{report.version} · {formatTime(report.created_at)}{t("（北京时间）")}</summary>
         <div className="report-content">{report.body}</div><ReportAttachments ids={report.attachment_ids} csrf={csrf!} />
       </details>)}
     </section></div>
@@ -80,26 +82,28 @@ export function Reports() {
 }
 
 export function ReportAttachments({ ids, csrf }: { ids?: string[]; csrf: string }) {
-  return <>{ids?.map((id, index) => <div key={id} className="dataset-row"><span>附件 {index + 1}</span><DownloadLink id={id} kind="report_attachment" csrf={csrf} /></div>)}</>
+  const { t } = useLanguage()
+  return <>{ids?.map((id, index) => <div key={id} className="dataset-row"><span>{t("附件")} {index + 1}</span><DownloadLink id={id} kind="report_attachment" csrf={csrf} /></div>)}</>
 }
 
 export function Reviews() {
+  const { t } = useLanguage()
   const { id, csrf_token } = useOutletContext<Identity>()
   const { assignmentId } = useParams()
   const assignments = useQuery({ queryKey: ['reviewer', id, 'track-2', 'assignments'], queryFn: ({ signal }) => api.assignments(signal) })
   const current = assignments.data?.find(item => item.id === assignmentId)
   return <>
-    <header className="page-heading"><h1>{assignmentId ? '报告评分' : '我的评审'}</h1>
-      {assignmentId && <Link to="/reviews" className="text-link">返回评审列表</Link>}</header>
-    {assignments.isPending && <Loading>正在读取分配…</Loading>}
+    <header className="page-heading"><h1>{assignmentId ? t("报告评分") : t("我的评审")}</h1>
+      {assignmentId && <Link to="/reviews" className="text-link">{t("返回评审列表")}</Link>}</header>
+    {assignments.isPending && <Loading>{t("正在读取分配…")}</Loading>}
     {assignments.error && <Feedback error={assignments.error} retry={() => void assignments.refetch()} />}
     {current && <ReviewForm key={current.id} assignment={current} csrf={csrf_token} refresh={() => assignments.refetch()} />}
-    {assignmentId && assignments.isSuccess && !current && <p className="empty">该评审任务不可访问。</p>}
+    {assignmentId && assignments.isSuccess && !current && <p className="empty">{t("该评审任务不可访问。")}</p>}
     {!assignmentId && assignments.isSuccess && <section className="panel">
-      {!assignments.data.length && <p className="empty">暂无评审任务。</p>}
+      {!assignments.data.length && <p className="empty">{t("暂无评审任务。")}</p>}
       <ul className="catalog-list">{assignments.data.map(item => <li key={item.id}>
         <Link to={`/reviews/${item.id}`} className="text-link">{item.report.title} · v{item.report.version}</Link>
-        <span>{item.review?.status === 'SUBMITTED' ? '已提交' : item.review ? '草稿' : '待评审'}</span>
+        <span>{item.review?.status === 'SUBMITTED' ? t("已提交") : item.review ? t("草稿") : t("待评审")}</span>
       </li>)}</ul>
     </section>}
   </>
@@ -112,6 +116,7 @@ type Score = keyof typeof rubric
 const criteria = Object.keys(rubric) as Score[]
 
 function ReviewForm({ assignment, csrf, refresh }: { assignment: Assignment; csrf: string; refresh: () => Promise<unknown> }) {
+  const { t } = useLanguage()
   const competition = useCompetition()
   const [scores, setScores] = useState<Partial<Record<Score, string>>>(() =>
     Object.fromEntries(criteria.map(key => [key, String(assignment.review?.scores?.[key] ?? '')])))
@@ -134,32 +139,32 @@ function ReviewForm({ assignment, csrf, refresh }: { assignment: Assignment; csr
   return <div className="workspace-grid">
     <section className="panel">
       <h2>{assignment.report.title} · v{assignment.report.version}</h2>
-      <p className="muted">细则版本 {assignment.rubric_version}</p>
+      <p className="muted">{t("细则版本")} {assignment.rubric_version}</p>
       <div className="report-content">{assignment.report.body}</div><ReportAttachments ids={assignment.report.attachment_ids} csrf={csrf} />
     </section>
     <section className="panel submission-form">
-      <h2>{locked ? '评分已锁定' : '填写评分'}</h2>
-      {!complete && !locked && <p className="muted">填写五项评分后可保存分数或提交。评语可单独暂存。</p>}
+      <h2>{locked ? t("评分已锁定") : t("填写评分")}</h2>
+      {!complete && !locked && <p className="muted">{t("填写五项评分后可保存分数或提交。评语可单独暂存。")}</p>}
       {competition.query.isError && <Feedback error={competition.query.error} retry={() => void competition.query.refetch()} />}
-      {criteria.map(key => <label key={key}>{rubric[key]}（0–100）
+      {criteria.map(key => <label key={key}>{t(rubric[key])} (0–100)
         <input type="number" min={0} max={100} step={1} value={locked ? assignment.review?.scores?.[key] ?? scores[key] ?? '' : scores[key] ?? ''}
           disabled={locked || save.isPending} onChange={event => setScores({ ...scores, [key]: event.target.value })} />
       </label>)}
-      <label>评语<textarea rows={4} maxLength={3000} value={locked ? assignment.review?.comment ?? comment : comment}
+      <label>{t("评语")}<textarea rows={4} maxLength={3000} value={locked ? assignment.review?.comment ?? comment : comment}
         disabled={locked || save.isPending} onChange={event => setComment(event.target.value)} /></label>
       {save.error && <Feedback error={save.error} />}
       {conflict && !locked && <>
-        <p role="status">服务端评分已更新至修订 {currentRevision}。</p>
-        {assignment.review?.scores && <dl>{criteria.map(key => <div key={key}><dt>{rubric[key]}</dt><dd>{assignment.review?.scores?.[key]}</dd></div>)}</dl>}
+        <p role="status">{t("服务端评分已更新至修订")} {currentRevision}。</p>
+        {assignment.review?.scores && <dl>{criteria.map(key => <div key={key}><dt>{t(rubric[key])}</dt><dd>{assignment.review?.scores?.[key]}</dd></div>)}</dl>}
         {assignment.review?.comment && <p className="report-content">{assignment.review.comment}</p>}
-        <button className="button secondary" onClick={() => { setRevision(currentRevision); save.reset() }}>保留输入并采用最新修订号</button>
+        <button className="button secondary" onClick={() => { setRevision(currentRevision); save.reset() }}>{t("保留输入并采用最新修订号")}</button>
       </>}
-      {save.data?.status === 'DRAFT' && <p role="status">草稿已保存。</p>}
+      {save.data?.status === 'DRAFT' && <p role="status">{t("草稿已保存。")}</p>}
       {!locked && <div className="row-actions">
-        <button className="button secondary" disabled={!writable} onClick={() => save.mutate('DRAFT')}>保存草稿</button>
+        <button className="button secondary" disabled={!writable} onClick={() => save.mutate('DRAFT')}>{t("保存草稿")}</button>
         <button className="button primary" disabled={!writable || !complete} onClick={() => {
-          if (window.confirm(`提交报告 v${assignment.report.version} 的评分？提交后锁定。`)) save.mutate('SUBMITTED')
-        }}>提交评分</button>
+          if (window.confirm(t("提交报告 v{0} 的评分？提交后锁定。", assignment.report.version))) save.mutate('SUBMITTED')
+        }}>{t("提交评分")}</button>
       </div>}
     </section>
   </div>

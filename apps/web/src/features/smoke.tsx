@@ -1,3 +1,4 @@
+import { useLanguage } from '../i18n'
 import { useState } from 'react'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { FlaskConical } from 'lucide-react'
@@ -7,6 +8,7 @@ import { readLocal, validationStorageKey, writeLocal } from '../storage'
 import { Feedback } from '../ui'
 
 export function SmokeTest({ scope, id, csrf, open }: { scope: string; id: string; csrf: string; open: boolean }) {
+  const { t } = useLanguage()
   const key = validationStorageKey(scope, 'smoke.' + id)
   const [runId, setRunId] = useState(() => readLocal(key))
   const [requestKey, setRequestKey] = useState(() => readLocal(key + '.request'))
@@ -33,8 +35,8 @@ export function SmokeTest({ scope, id, csrf, open }: { scope: string; id: string
   const status = query.data?.status
   return <div className="grid gap-2"><button type="button" className="button secondary"
     disabled={start.isPending || (!!runId && (query.isPending || query.isError || isPending(query.data))) || (!open && !requestKey)}
-    onClick={() => start.mutate()}><FlaskConical size={15} />{requestKey ? '核实试运行请求' : '沙箱试运行'}</button>
-    {status && <p role="status">{({ QUEUED: '等待沙箱', RUNNING: '沙箱运行中', SUCCEEDED: '试运行已通过', FAILED: '试运行失败' })[status]} {query.data?.error?.message}</p>}
+    onClick={() => start.mutate()}><FlaskConical size={15} />{requestKey ? t("核实试运行请求") : t("沙箱试运行")}</button>
+    {status && <p role="status">{({ QUEUED: t("等待沙箱"), RUNNING: t("沙箱运行中"), SUCCEEDED: t("试运行已通过"), FAILED: t("试运行失败") })[status]} {query.data?.error && t(query.data.error.message)}</p>}
     {start.error && <Feedback error={start.error} />}{query.error && <Feedback error={query.error} retry={() => void query.refetch()} />}
   </div>
 }

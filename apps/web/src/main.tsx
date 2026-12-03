@@ -1,3 +1,4 @@
+import { useLanguage } from './i18n'
 import { MutationCache, QueryCache, QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { Layout } from './layout'
 import { CompetitionPage } from './features/competition-page'
@@ -41,10 +42,11 @@ const queryClient: QueryClient = new QueryClient({
 })
 
 function NotFound() {
+  const { t } = useLanguage()
   return (
     <div className="panel">
-      <h1>页面不存在</h1>
-      <Link className="text-link" to="/">返回策略验证</Link>
+      <h1>{t("页面不存在")}</h1>
+      <Link className="text-link" to="/">{t("返回策略验证")}</Link>
     </div>
   )
 }

@@ -1,18 +1,20 @@
-const money = new Intl.NumberFormat('zh-CN', { style: 'currency', currency: 'CNY' })
-const percent = new Intl.NumberFormat('zh-CN', { style: 'percent', maximumFractionDigits: 2 })
-const integer = new Intl.NumberFormat('zh-CN')
-const beijingTime = new Intl.DateTimeFormat('zh-CN', {
-  timeZone: 'Asia/Shanghai',
-  dateStyle: 'medium',
-  timeStyle: 'short',
-  hourCycle: 'h23',
-})
+import { getLanguage, translate } from './i18n'
+import type { Language } from './i18n'
 
-export const formatMoney = (value: string | number) => money.format(Number(value))
-export const formatPercent = (value: string | number) => percent.format(Number(value))
-export const formatInteger = (value: number) => integer.format(value)
-export const formatTime = (value: string) => beijingTime.format(new Date(value))
+function makeFormats(language: Language) {
+  return {
+    money: new Intl.NumberFormat(language, { style: 'currency', currency: 'CNY' }),
+    percent: new Intl.NumberFormat(language, { style: 'percent', maximumFractionDigits: 2 }),
+    integer: new Intl.NumberFormat(language),
+    time: new Intl.DateTimeFormat(language, { timeZone: 'Asia/Shanghai', dateStyle: 'medium', timeStyle: 'short', hourCycle: 'h23' }),
+  }
+}
+const formats = { 'zh-CN': makeFormats('zh-CN'), 'zh-TW': makeFormats('zh-TW'), en: makeFormats('en') }
+export const formatMoney = (value: string | number) => formats[getLanguage()].money.format(Number(value))
+export const formatPercent = (value: string | number) => formats[getLanguage()].percent.format(Number(value))
+export const formatInteger = (value: number) => formats[getLanguage()].integer.format(value)
+export const formatTime = (value: string) => formats[getLanguage()].time.format(new Date(value))
 
 export function errorMessage(error: Error) {
-  return error instanceof TypeError ? '暂时无法连接服务，请检查连接后重试。' : error.message
+  return translate(error instanceof TypeError ? '暂时无法连接服务，请检查连接后重试。' : error.message)
 }

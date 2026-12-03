@@ -53,7 +53,7 @@ export function OfficialBatches() {
   return (
     <>
       <header className="page-heading"><h1>正式批次</h1></header>
-      <section className="panel submission-form">
+      <div className="workspace-grid"><section className="panel submission-form"><h2>查询批次</h2>
         <form className="submission-form" onSubmit={event => {
           event.preventDefault()
           if (batchId.trim()) navigate(`/admin/official-runs/${encodeURIComponent(batchId.trim())}`)
@@ -61,12 +61,14 @@ export function OfficialBatches() {
           <label>批次 ID<input required value={batchId} onChange={event => setBatchId(event.target.value)} /></label>
           <button className="button secondary">打开已知批次</button>
         </form>
+      </section><section className="panel submission-form"><h2>创建或恢复</h2>
+        <p className="muted">恢复已有的初始批次。首次执行时，将按冻结记录创建正式任务。</p>
         <button className="button primary" disabled={create.isPending}
           onClick={() => { if (window.confirm('取回已有批次。若没有批次且条件满足，此操作会立即创建一个正式批次。')) create.mutate() }}>
           创建或恢复正式批次
         </button>
         {create.error && <Feedback error={create.error} />}
-      </section>
+      </section></div>
     </>
   )
 }
@@ -174,7 +176,7 @@ export function AdminReports() {
   return (
     <>
       <header className="page-heading"><h1>报告与评委分配</h1></header>
-      <section className="panel">
+      <section className="panel assignment-panel">
         {reports.isPending && <Loading>正在读取报告…</Loading>}
         {reports.error && <Feedback error={reports.error} retry={() => void reports.refetch()} />}
         {reports.data?.length === 0 && <p className="empty">暂无报告。</p>}
@@ -244,6 +246,7 @@ export function AdminLeaderboards() {
       <header className="page-heading"><h1>榜单预览与发布</h1></header>
       <section className="panel">
         {published && <Link to="/leaderboard" className="text-link">查看已发布榜单</Link>}
+        {!snapshot && !published && <div className="panel-heading"><div><h2>待生成预览</h2><p>按各队最新报告、评审和正式尝试生成排名。</p></div></div>}
         {!published && <button className="button secondary" disabled={preview.isPending || publish.isPending}
           onClick={() => { publish.reset(); preview.mutate() }}>{snapshot ? '重新生成预览' : '生成预览'}</button>}
         {error && <Feedback error={error} />}

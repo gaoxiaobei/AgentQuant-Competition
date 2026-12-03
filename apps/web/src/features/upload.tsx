@@ -1,10 +1,10 @@
-import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { UploadCloud } from 'lucide-react'
 import { useRef, useState } from 'react'
 import { Link, useOutletContext } from 'react-router-dom'
 import { api, ApiError } from '../api'
-import type { Upload } from '../api'
 import type { ValidationAccess } from '../session'
+import { readLocal, validationStorageKey, writeLocal } from '../storage'
 import { DownloadLink } from './download-link'
 import { Feedback } from '../ui'
 import { CompetitionStatus, useCompetition } from './competition-status'
@@ -13,34 +13,48 @@ export default function StrategyUpload() {
   const { scope, csrf } = useOutletContext<ValidationAccess>()
   const competition = useCompetition()
   const client = useQueryClient()
-  const registered = useRef<Upload | undefined>(undefined)
-  const confirmation = useRef('')
+  const storage = validationStorageKey(scope, 'zip-registration')
+  const [ticket, setTicket] = useState(() => readLocal(storage))
+  const ticketParts = ticket?.split(':')
+  const id = ticketParts?.[0]
+  const confirmation = ticketParts?.[1]
+  const status = useQuery({
+    queryKey: ['participant', scope, 'upload', id],
+    queryFn: () => api.upload(id!), enabled: !!id,
+  })
   const fileInput = useRef<HTMLInputElement>(null)
   const [file, setFile] = useState<File>()
   const [name, setName] = useState('')
   const [issue, setIssue] = useState('')
-  const [upload, setUpload] = useState<Upload>()
+  const upload = status.data
   const [recover, setRecover] = useState(false)
   const transfer = useMutation({
     mutationFn: async () => {
-      if (!file || !csrf) throw new Error('请先选择 ZIP 文件。')
-      if (!registered.current) {
+      if (!csrf) throw new Error('请重新登录。')
+      let registration = id
+      let token = confirmation
+      if (!registration || !token) {
+        if (!file) throw new Error('请选择 ZIP 文件。')
         const hash = new Uint8Array(await crypto.subtle.digest('SHA-256', await file.arrayBuffer()))
         const sha256 = Array.from(hash, value => value.toString(16).padStart(2, '0')).join('')
-        registered.current = await api.registerUpload({ size_bytes: file.size, sha256 }, csrf)
-        confirmation.current = crypto.randomUUID()
+        const entry = await api.registerUpload({ size_bytes: file.size, sha256 }, csrf)
+        registration = entry.id
+        token = crypto.randomUUID()
+        const next = registration + ':' + token
+        writeLocal(storage, next)
+        setTicket(next)
       }
-      let state = await api.upload(registered.current.id)
-      setUpload(state)
+      let state = await api.upload(registration)
       if (state.status === 'PENDING') {
+        if (!file) throw new Error('请选择与原登记相同的 ZIP 文件。')
         if (!competition.open) throw new Error('上传已截止。此登记尚未写入文件。')
         await api.putUpload(state.id, file, csrf)
         state = await api.upload(state.id)
       }
-      if (state.status !== 'READY') state = await api.completeUpload(state.id, confirmation.current, csrf)
+      if (state.status !== 'READY') state = await api.completeUpload(state.id, token, csrf)
       return state
     },
-    onSuccess: state => { setUpload(state); setRecover(false) },
+    onSuccess: state => { client.setQueryData(['participant', scope, 'upload', state.id], state); setRecover(false) },
     onError: error => {
       setRecover(true)
       if (error instanceof ApiError && error.code === 'VALIDATION_CLOSED') void competition.query.refetch()
@@ -48,7 +62,10 @@ export default function StrategyUpload() {
   })
   const save = useMutation({
     mutationFn: () => api.submit({ name: name.trim(), source: { kind: 'archive', upload_id: upload!.id } }, csrf),
-    onSuccess: () => client.invalidateQueries({ queryKey: ['participant', scope, 'submissions'] }),
+    onSuccess: () => {
+      writeLocal(storage, null)
+      return client.invalidateQueries({ queryKey: ['participant', scope, 'submissions'] })
+    },
     onError: error => {
       if (error instanceof ApiError && error.code === 'VALIDATION_CLOSED') void competition.query.refetch()
     },
@@ -62,9 +79,7 @@ export default function StrategyUpload() {
     }
     setIssue('')
     setFile(next)
-    setUpload(undefined)
     setRecover(false)
-    registered.current = undefined
     transfer.reset()
     save.reset()
     if (!next && fileInput.current) fileInput.current.value = ''
@@ -83,14 +98,19 @@ export default function StrategyUpload() {
           onChange={event => pick(event.target.files?.[0])} />
         {issue && <p className="feedback" role="alert">{issue}</p>}
         {file && <p>{file.name} · {file.size} 字节</p>}
-        {upload && <p>已登记 <code>{upload.id}</code> · {upload.status === 'READY' ? '结构校验通过' : '等待结构校验'}<br /><code>{upload.sha256}</code></p>}
+        {status.isError && <Feedback error={status.error} retry={() => void status.refetch()} />}
+        {id && <div className="row-actions"><span>服务端登记</span><code>{id}</code>
+          <button type="button" className="button" disabled={transfer.isPending || save.isPending} onClick={() => {
+            writeLocal(storage, null); setTicket(null); pick()
+          }}>开始另一份上传</button></div>}
+        {upload && <p>{({ READY: '结构校验通过', UPLOADED: '文件已写入，等待确认', PENDING: '等待写入文件' })[upload.status]}<br /><code>{upload.sha256}</code></p>}
         {upload?.status === 'READY' && csrf && <DownloadLink kind="strategy" id={upload.id} csrf={csrf} />}
         {transfer.isError && <Feedback error={transfer.error} />}
-        {recover && !registered.current && <p className="muted">原登记结果无法核实。再次操作会请求新登记。</p>}
+        {recover && !id && <p className="muted">原登记结果无法核实。再次操作会请求新登记。</p>}
         <div className="row-actions">
-          <button type="button" className="button primary" disabled={!file || transfer.isPending || upload?.status === 'READY'
-            || (!competition.open && !registered.current)} onClick={() => transfer.mutate()}>
-            {transfer.isPending ? '正在上传与校验…' : recover ? '核实或重试上传' : '上传并校验'}
+          <button type="button" className="button primary" disabled={(!file && !id) || transfer.isPending || upload?.status === 'READY'
+            || (!competition.open && !id)} onClick={() => transfer.mutate()}>
+            {transfer.isPending ? '正在上传与校验…' : recover || id ? '核实或继续上传' : '上传并校验'}
           </button>
           {file && <button type="button" className="button secondary" disabled={transfer.isPending || save.isPending} onClick={() => pick()}>
             清除本地文件

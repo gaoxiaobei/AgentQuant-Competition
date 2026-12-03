@@ -89,8 +89,6 @@
   .status-succeeded { background: #142a1d; color: var(--positive); }
   .status-failed { background: #301f18; color: var(--negative); }
   .status-dot { border-radius: 50%; background: currentColor; width: 6px; height: 6px; }
-  .competition-status { @apply flex flex-wrap items-center gap-3; margin-block: 12px; }
-  .competition-status > span { @apply inline-flex items-center gap-2; }
   .pagination { margin-top: 14px; justify-content: flex-end; color: var(--muted); }
   .current-version { @apply flex items-center gap-3; border: 1px solid #36548e; background: var(--selected); border-radius: 8px; padding: 14px; }
   .current-version div { @apply flex flex-wrap items-center gap-2; }
@@ -180,3 +178,4 @@ dialog > * + * { margin-top: 14px; }
 .fields-grid label { display: grid; gap: 6px; }
 .config-form { max-width: 860px; }
 .config-form > button { justify-self: start; }
+.assignment-panel { max-width: 760px; }

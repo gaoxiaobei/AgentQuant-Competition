@@ -1,4 +1,11 @@
 .replay {
+  --border: var(--edge);
+  --surface: var(--panel);
+  --subtle: var(--raised);
+  --lift: 0 4px 16px var(--shadow);
+  --aq-font-mono: ui-monospace, monospace;
+  --aq-color-surface-hover: var(--raised);
+  --ease-out: ease-out;
   --replay-price: #235b95;
   --replay-profit-line: #137c70;
   --replay-buy: #ad3f29;

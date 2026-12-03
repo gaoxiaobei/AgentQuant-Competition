@@ -34,7 +34,7 @@ npm run dev
 
 默认可匿名验证内置策略。匿名提交保存在独立的演示范围。使用右上角「登录」进入参赛队伍工作台。
 
-在仓库根目录运行 `npm --prefix apps/web run build` 生成生产构建。托管时将 `/api/` 转发到 FastAPI，并将其他前端路由交给 `index.html`，以支持直接打开验证结果页。
+在仓库根目录运行 `npm --prefix apps/web run build` 生成生产构建。托管时将 `/api/` 转发到 FastAPI，从 `apps/web/dist` 提供静态文件（含 `/assets/`、`/resources/` 和 `/agentquant.svg`），再对前端路由回退到 `index.html`，以支持直接打开验证结果页。
 
 在仓库根目录可单独运行因子排序基线及测试。
 

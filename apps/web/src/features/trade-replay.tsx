@@ -2,16 +2,14 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type { CSSProperties, ReactNode } from "react";
 import { ChartCandlestick, Pause, Play, RotateCcw, SkipBack, SkipForward } from "lucide-react";
 import type { ReplayMarket, Result } from "../api";
+import { formatDecimal, formatInteger } from "../format";
+import { useLanguage } from "../i18n";
 import { Chart, useReplayPalette } from "./replay-chart";
 import "./trade-replay.css";
 
-const cash = new Intl.NumberFormat("zh-CN", {
-  minimumFractionDigits: 2,
-  maximumFractionDigits: 2,
-});
-const integer = new Intl.NumberFormat("zh-CN");
 const signed = (value: number) =>
-  `${value > 0 ? "+" : value < 0 ? "−" : ""}${cash.format(Math.abs(value))}`;
+  `${value > 0 ? "+" : value < 0 ? "−" : ""}${formatDecimal(Math.abs(value))}`;
+const quotePrice = (value: string | null | undefined) => value == null ? "—" : formatDecimal(value);
 const profitTone = (value: number) => value > 0 ? "metric-positive" : value < 0 ? "metric-negative" : undefined;
 
 export default function TradeReplay({ market, result, actions }: {
@@ -19,17 +17,18 @@ export default function TradeReplay({ market, result, actions }: {
   result: Result;
   actions?: ReactNode;
 }) {
+  const { t } = useLanguage();
   return (
-    <section className="replay" aria-label="交易回放">
+    <section className="replay" aria-label={t("交易回放")}>
       <header className="replay-heading">
         <div>
           <ChartCandlestick size={18} aria-hidden="true" />
-          <h2>交易回放</h2>
+          <h2>{t("交易回放")}</h2>
         </div>
         {actions}
       </header>
       {market.days.length ? <ReplayPlayer market={market} result={result} />
-        : <p className="replay-empty">暂无回放记录。</p>}
+        : <p className="replay-empty">{t("暂无回放记录。")}</p>}
     </section>
   );
 }
@@ -41,6 +40,7 @@ function ReplayPlayer({
   market: ReplayMarket;
   result: Result;
 }) {
+  const { t } = useLanguage();
   const [cursor, setCursor] = useState(market.days.length - 1);
   const [playing, setPlaying] = useState(false);
   const [speed, setSpeed] = useState(1);
@@ -198,24 +198,24 @@ function ReplayPlayer({
       <div className="replay-controls">
         <button
           className="button primary replay-play"
-          aria-label={playing ? "暂停回放" : "播放回放"}
+          aria-label={playing ? t("暂停回放") : t("播放回放")}
           onClick={togglePlayback}
         >
           {playing ? <Pause size={16} aria-hidden="true" /> : <Play size={16} fill="currentColor" aria-hidden="true" />}
-          {playing ? "暂停" : cursor === dates.length - 1 ? "播放回放" : "继续"}
+          {playing ? t("暂停") : cursor === dates.length - 1 ? t("播放回放") : t("继续")}
         </button>
-        <button className="replay-icon" aria-label="重新开始" onClick={() => { setCursor(0); setPlaying(true); }}>
+        <button className="replay-icon" aria-label={t("重新开始")} onClick={() => { setCursor(0); setPlaying(true); }}>
           <RotateCcw size={16} aria-hidden="true" />
         </button>
-        <button className="replay-icon" aria-label="上一交易日" disabled={cursor === 0} onClick={() => seek(cursor - 1)}>
+        <button className="replay-icon" aria-label={t("上一交易日")} disabled={cursor === 0} onClick={() => seek(cursor - 1)}>
           <SkipBack size={16} aria-hidden="true" />
         </button>
         <div className="replay-scrubber">
           <div className="replay-clock">
             <time dateTime={date} data-testid="replay-date">{date}</time>
-            <span>{cursor + 1} / {dates.length} 个交易日</span>
+            <span>{t("{0} / {1} 个交易日", formatInteger(cursor + 1), formatInteger(dates.length))}</span>
           </div>
-          <input type="range" aria-label="回放进度" aria-valuetext={date} min={0} max={dates.length - 1}
+          <input type="range" aria-label={t("回放进度")} aria-valuetext={date} min={0} max={dates.length - 1}
             value={cursor} onChange={(event) => seek(Number(event.target.value))}
             style={{ "--replay-progress": `${(cursor / totalSteps) * 100}%` } as CSSProperties}
           />
@@ -223,10 +223,10 @@ function ReplayPlayer({
             {dates.map((day, index) => tradeDays.has(day) && <i key={day} style={{ left: `${(index / totalSteps) * 100}%` }} />)}
           </div>
         </div>
-        <button className="replay-icon" aria-label="下一交易日" disabled={cursor === dates.length - 1} onClick={() => seek(cursor + 1)}>
+        <button className="replay-icon" aria-label={t("下一交易日")} disabled={cursor === dates.length - 1} onClick={() => seek(cursor + 1)}>
           <SkipForward size={16} aria-hidden="true" />
         </button>
-        <select aria-label="播放速度" value={speed} onChange={(event) => setSpeed(Number(event.target.value))}>
+        <select aria-label={t("播放速度")} value={speed} onChange={(event) => setSpeed(Number(event.target.value))}>
           <option value={1}>1×</option><option value={2}>2×</option><option value={4}>4×</option>
         </select>
       </div>
@@ -236,30 +236,26 @@ function ReplayPlayer({
             <div>
               <strong>{asset}</strong>
               <span>
-                {market.full_quotes ? '开收盘价' : '持仓估值与成交价'}
+                {market.full_quotes ? t("开收盘价") : t("持仓估值与成交价")}
               </span>
             </div>
             <div>
-              <b>
-                {selectedQuote?.close == null
-                  ? "—"
-                  : cash.format(Number(selectedQuote.close))}
-              </b>
+              <b>{quotePrice(selectedQuote?.close)}</b>
               <span>
                 {selectedQuote?.suspended
-                  ? "停牌"
-                  : market.full_quotes ? `开 ${selectedQuote?.open ?? "—"}` : undefined}
+                  ? t("停牌")
+                  : market.full_quotes ? t("开 {0}", quotePrice(selectedQuote?.open)) : undefined}
               </span>
             </div>
             <div className="trade-legend">
               <i className="buy-dot" />
-              买入
+              {t("买入")}
               <i className="sell-dot" />
-              卖出
+              {t("卖出")}
             </div>
           </div>
           {palette && axis && <Chart
-            label={`${asset} ${market.full_quotes ? '开收盘价' : '持仓估值'}与策略买卖点`}
+            label={market.full_quotes ? t("{0} 开收盘价与策略买卖点", asset) : t("{0} 持仓估值与策略买卖点", asset)}
             height={285}
             option={{
               animation: false,
@@ -274,8 +270,8 @@ function ReplayPlayer({
                     (item) => item.asset_id === asset,
                   );
                   const prices = market.full_quotes
-                    ? `开盘  ${quote?.open ?? "—"}    收盘  ${quote?.close ?? "—"}`
-                    : `持仓估值  ${quote?.close ?? "—"}    订单参考价  ${quote?.open ?? "—"}`;
+                    ? t("开盘 {0} · 收盘 {1}", quotePrice(quote?.open), quotePrice(quote?.close))
+                    : t("持仓估值 {0} · 订单参考价 {1}", quotePrice(quote?.close), quotePrice(quote?.open));
                   return `${dates[index]}  ${asset}\n${prices}`;
                 },
               },
@@ -291,7 +287,7 @@ function ReplayPlayer({
                 ...priceExtent,
                 axisLabel: {
                   ...axis.axisLabel,
-                  formatter: (value: number) => value.toFixed(2),
+                  formatter: formatDecimal,
                   showMinLabel: false,
                   showMaxLabel: false,
                 },
@@ -316,7 +312,7 @@ function ReplayPlayer({
                 } : {
                   id: "replay-mark",
                   type: "line",
-                  name: "持仓估值",
+                  name: t("持仓估值"),
                   data: market.days.map((day, index) => {
                     const quote = day.quotes.find(item => item.asset_id === asset);
                     return index <= cursor && quote?.close != null ? Number(quote.close) : null;
@@ -330,7 +326,7 @@ function ReplayPlayer({
                 {
                   id: "replay-buys",
                   type: "scatter",
-                  name: "买入",
+                  name: t("买入"),
                   data: markers("BUY"),
                   symbol: "triangle",
                   symbolOffset: [0, 15],
@@ -338,7 +334,7 @@ function ReplayPlayer({
                   itemStyle: { color: palette.buy },
                   label: {
                     show: true,
-                    formatter: "买",
+                    formatter: t("买"),
                     position: "bottom",
                     color: palette.buy,
                     fontSize: 10,
@@ -348,7 +344,7 @@ function ReplayPlayer({
                 {
                   id: "replay-sells",
                   type: "scatter",
-                  name: "卖出",
+                  name: t("卖出"),
                   data: markers("SELL"),
                   symbol: "triangle",
                   symbolRotate: 180,
@@ -357,7 +353,7 @@ function ReplayPlayer({
                   itemStyle: { color: palette.sell },
                   label: {
                     show: true,
-                    formatter: "卖",
+                    formatter: t("卖"),
                     position: "top",
                     color: palette.sell,
                     fontSize: 10,
@@ -367,16 +363,16 @@ function ReplayPlayer({
               ],
             }}
           />}</>}
-          {!asset && <p className="replay-no-market">本次评测没有持仓估值或成交记录。</p>}
+          {!asset && <p className="replay-no-market">{t("本次评测没有持仓估值或成交记录。")}</p>}
           <div className="equity-caption">
-            <span>策略累计盈亏</span>
+            <span>{t("策略累计盈亏")}</span>
             <strong className={profitTone(profit)}>
-              {signed(profit)} 元
+              {t("{0} 元", signed(profit))}
             </strong>
-            {asset && <span>持有 {integer.format(position?.shares ?? 0)} 股 {asset}</span>}
+            {asset && <span>{t("持有 {0} 股 {1}", formatInteger(position?.shares ?? 0), asset)}</span>}
           </div>
           {palette && axis && <Chart
-            label="策略累计盈亏回放"
+            label={t("策略累计盈亏回放")}
             height={135}
             option={{
               animation: false,
@@ -384,7 +380,7 @@ function ReplayPlayer({
               tooltip: {
                 ...tooltip,
                 valueFormatter: (value: unknown) =>
-                  `${signed(Number(value))} 元`,
+                  t("{0} 元", signed(Number(value))),
               },
               xAxis: {
                 ...axis,
@@ -404,6 +400,7 @@ function ReplayPlayer({
                 {
                   id: "replay-equity",
                   type: "line",
+                  name: t("策略累计盈亏"),
                   data: dates.map((day, index) => {
                     const value = equityByDate.get(day);
                     return index <= cursor && value !== undefined ? value - initial : null;
@@ -434,7 +431,7 @@ function ReplayPlayer({
         </div>
         <aside className="replay-account">
           <div className="account-profit">
-            <span>账户累计盈亏（元）</span>
+            <span>{t("账户累计盈亏（元）")}</span>
             <strong
               key={date}
               className={profitTone(profit)}
@@ -446,36 +443,36 @@ function ReplayPlayer({
               <b className={profitTone(profit)}>
                 {signed((profit / initial) * 100)}%
               </b>
-              <span>当日 <b className={profitTone(dayProfit)}>{signed(dayProfit)}</b></span>
+              <span>{t("当日")} <b className={profitTone(dayProfit)}>{signed(dayProfit)}</b></span>
             </div>
           </div>
           <dl className="account-summary">
             <div>
-              <dt>总资产</dt>
-              <dd>{cash.format(equity)}</dd>
+              <dt>{t("总资产")}</dt>
+              <dd>{formatDecimal(equity)}</dd>
             </div>
             <div>
-              <dt>可用现金</dt>
-              <dd>{cash.format(Number(account?.cash ?? initial))}</dd>
+              <dt>{t("可用现金")}</dt>
+              <dd>{formatDecimal(account?.cash ?? initial)}</dd>
             </div>
             <div>
-              <dt>持仓市值</dt>
-              <dd>{account ? cash.format(Number(account.market_value ?? 0)) : "—"}</dd>
+              <dt>{t("持仓市值")}</dt>
+              <dd>{account ? formatDecimal(account.market_value ?? 0) : "—"}</dd>
             </div>
             <div>
-              <dt>累计费用</dt>
-              <dd>{cash.format(cumulativeFees)}</dd>
+              <dt>{t("累计费用")}</dt>
+              <dd>{formatDecimal(cumulativeFees)}</dd>
             </div>
             {Number(account?.receivables ?? 0) !== 0 && (
               <div>
-                <dt>应收权益</dt>
-                <dd>{cash.format(Number(account?.receivables ?? 0))}</dd>
+                <dt>{t("应收权益")}</dt>
+                <dd>{formatDecimal(account?.receivables ?? 0)}</dd>
               </div>
             )}
           </dl>
           <div className="replay-watch-heading">
-            <span>标的 / 持仓</span>
-            <span>累计盈亏</span>
+            <span>{t("标的 / 持仓")}</span>
+            <span>{t("累计盈亏")}</span>
           </div>
           <div className="replay-watchlist">
             {assets.map((id) => {
@@ -491,7 +488,7 @@ function ReplayPlayer({
                 >
                   <div>
                     <b>{id}</b>
-                    <span>{shares ? `${integer.format(shares)} 股` : "—"}</span>
+                    <span>{shares ? t("{0} 股", formatInteger(shares)) : "—"}</span>
                   </div>
                   <span
                     data-testid="asset-profit"
@@ -507,22 +504,21 @@ function ReplayPlayer({
         </aside>
       </div>
       <div className="replay-day-trades" key={date}>
-        <span>当日成交</span>
+        <span>{t("当日成交")}</span>
         {dayTrades.length ? (
           dayTrades.map((trade, index) => (
             <button key={index} onClick={() => setAsset(trade.asset_id)}>
               <b className={trade.side === "BUY" ? "replay-buy" : "replay-sell"}>
-                {trade.side === "BUY" ? "买入" : "卖出"}
+                {trade.side === "BUY" ? t("买入") : t("卖出")}
               </b>
               {trade.asset_id}
               <span>
-                {integer.format(trade.shares)} 股 ×{" "}
-                {cash.format(Number(trade.price))}
+                {t("{0} 股 × {1}", formatInteger(trade.shares), formatDecimal(trade.price))}
               </span>
             </button>
           ))
         ) : (
-          <span className="no-trades">无成交</span>
+          <span className="no-trades">{t("无成交")}</span>
         )}
       </div>
     </>

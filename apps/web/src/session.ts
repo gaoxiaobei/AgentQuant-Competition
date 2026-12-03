@@ -7,6 +7,12 @@ type Session = { kind: 'authenticated'; identity: Identity } | { kind: 'anonymou
 
 export type ValidationAccess = { scope: string; csrf?: string; captain?: boolean }
 
+export function homeFor(identity: Identity) {
+  if (identity.role === 'organizer') return '/admin/competition'
+  if (identity.role === 'reviewer') return '/reviews'
+  return identity.team_id ? '/' : '/team'
+}
+
 export const sessionQuery = queryOptions({
   queryKey: ['session'],
   queryFn: async ({ signal }): Promise<Session> => {

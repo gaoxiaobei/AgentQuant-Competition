@@ -1,52 +1,51 @@
+import { useLanguage } from '../i18n'
 import { useQuery } from '@tanstack/react-query'
 import { useRef } from 'react'
 import type { ReactNode } from 'react'
-import { Link, Outlet, useLocation } from 'react-router-dom'
+import { Link, Navigate, Outlet, useLocation } from 'react-router-dom'
 import { ApiError } from '../api'
 import { submissionsQuery } from '../queries'
-import { sessionQuery } from '../session'
+import { homeFor, sessionQuery } from '../session'
 import type { ValidationAccess } from '../session'
 import type { WorkspaceState } from './workspace'
 import { Feedback, Loading } from '../ui'
 
 export function ValidationGate() {
+  const { t } = useLanguage()
   const session = useQuery(sessionQuery)
   const { pathname: returnTo } = useLocation()
-  const allowsDemo = returnTo === '/' || returnTo.startsWith('/runs/')
+  const allowsDemo = returnTo === '/' || returnTo === '/runs' || returnTo.startsWith('/runs/')
   const demo = useQuery({ ...submissionsQuery('demo', 0, 1), enabled: session.data?.kind === 'anonymous' && allowsDemo })
 
-  if (session.isPending) return <Loading>正在读取会话…</Loading>
+  if (session.isPending) return <Loading>{t("正在读取会话…")}</Loading>
   if (session.isError) return <Feedback error={session.error} retry={() => void session.refetch()} />
 
   if (session.data.kind === 'authenticated') {
     const { id, role, team_id, csrf_token, captain } = session.data.identity
     if (role !== 'participant') {
-      return <AccessNotice title="参赛队伍专用"><Link className="button primary" to="/team">查看当前账号</Link></AccessNotice>
+      return <Navigate replace to={homeFor(session.data.identity)} />
     }
     if (!team_id) {
-      return (
-        <AccessNotice title="加入队伍后可使用策略验证">
-          <Link className="button primary" to="/team" state={{ returnTo }}>前往组队</Link>
-        </AccessNotice>
-      )
+      return <Navigate replace to="/team" state={{ returnTo }} />
     }
     const access: ValidationAccess = { scope: `${id}:${team_id}`, csrf: csrf_token, captain }
     return <ValidationOutlet key={access.scope} access={access} />
   }
 
   if (session.data.kind === 'anonymous' && allowsDemo) {
-    if (demo.isPending) return <Loading>正在读取验证权限…</Loading>
+    if (demo.isPending) return <Loading>{t("正在读取验证权限…")}</Loading>
     if (demo.isSuccess) {
       return <ValidationOutlet key="demo" access={{ scope: 'demo' }} />
     }
     if (demo.isError && !(demo.error instanceof ApiError && demo.error.code === 'LOGIN_REQUIRED')) {
       return <Feedback error={demo.error} retry={() => void demo.refetch()} />
     }
+    if (returnTo === '/') return <Navigate replace to="/competition" />
   }
 
   return (
-    <AccessNotice title={session.data.kind === 'expired' ? '会话已失效，请重新登录' : '登录后可使用策略验证'}>
-      <Link className="button primary" to="/login" state={{ returnTo }}>前往登录</Link>
+    <AccessNotice title={session.data.kind === 'expired' ? t("会话已失效，请重新登录") : t("请先登录")}>
+      <Link className="button primary" to="/login" state={{ returnTo }}>{t("前往登录")}</Link>
     </AccessNotice>
   )
 }

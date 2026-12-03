@@ -4,6 +4,7 @@ import { lazy, Suspense } from 'react'
 import { api } from '../api'
 import type { Result } from '../api'
 import { formatMoney } from '../format'
+import { useLanguage } from '../i18n'
 import { resultPart } from '../queries'
 import { Feedback, Loading } from '../ui'
 
@@ -21,6 +22,7 @@ export function ResultReplay({ scope, runId, officialResult }: {
   runId: string
   officialResult?: Result
 }) {
+  const { t } = useLanguage()
   const auth = scope !== 'demo'
   const official = officialResult !== undefined
   const replay = useQuery(resultPart(scope, runId, 'replay', signal =>
@@ -44,23 +46,23 @@ export function ResultReplay({ scope, runId, officialResult }: {
   return <>
     {replay.error && <Feedback error={replay.error} retry={() => void replay.refetch()} />}
     {validation.error && <Feedback error={validation.error} retry={() => void validation.refetch()} />}
-    {(replay.isPending || (!official && validation.isPending)) && <Loading>正在读取回放…</Loading>}
-    {replay.data && result && <Suspense fallback={<Loading>正在加载交易回放…</Loading>}>
+    {(replay.isPending || (!official && validation.isPending)) && <Loading>{t('正在读取回放…')}</Loading>}
+    {replay.data && result && <Suspense fallback={<Loading>{t('正在加载交易回放…')}</Loading>}>
       <TradeReplay market={replay.data} result={result} actions={
         <button className="button secondary" disabled={download.isPending} onClick={() => download.mutate()}>
           <Download size={15} aria-hidden="true" />
-          {download.isPending ? '正在导出…' : '导出 Trace'}
+          {download.isPending ? t('正在导出…') : t('导出 Trace')}
         </button>
       } />
     </Suspense>}
     {download.error && <Feedback error={download.error} />}
     {!!result?.adjustments?.length && <details className="panel">
-      <summary>公司行动 · {result.adjustments.length} 条</summary>
+      <summary>{t('公司行动 · {0} 条', result.adjustments.length)}</summary>
       <div className="table-scroll">
         <table>
-          <thead><tr><th>日期</th><th>标的</th><th>事项</th><th>现金变动</th><th>应收变动</th><th>股数变动</th></tr></thead>
+          <thead><tr><th>{t('日期')}</th><th>{t('标的')}</th><th>{t('事项')}</th><th>{t('现金变动')}</th><th>{t('应收变动')}</th><th>{t('股数变动')}</th></tr></thead>
           <tbody>{result.adjustments.map((item, index) => <tr key={index}>
-            <td>{item.trading_date}</td><td>{item.asset_id}</td><td>{adjustmentLabels[item.kind]}</td>
+            <td>{item.trading_date}</td><td>{item.asset_id}</td><td>{t(adjustmentLabels[item.kind])}</td>
             <td>{formatMoney(item.cash_delta)}</td><td>{formatMoney(item.receivable_delta)}</td>
             <td>{item.shares_delta}</td>
           </tr>)}</tbody>

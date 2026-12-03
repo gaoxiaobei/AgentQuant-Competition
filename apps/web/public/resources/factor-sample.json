@@ -1,0 +1,67 @@
+{
+  "schema_version": "1",
+  "id": "synthetic-v1",
+  "columns": {
+    "f001": {
+      "unit": "dimensionless",
+      "missing": "null",
+      "data_type": "number"
+    }
+  },
+  "trading_dates": [
+    "2026-01-05",
+    "2026-01-06",
+    "2026-01-07",
+    "2026-01-08"
+  ],
+  "rows": [
+    {
+      "trading_date": "2026-01-05",
+      "asset_id": "A001",
+      "available_at": "2026-01-05T15:50:00+08:00",
+      "values": {
+        "f001": 0.8
+      }
+    },
+    {
+      "trading_date": "2026-01-05",
+      "asset_id": "A002",
+      "available_at": "2026-01-05T16:10:00+08:00",
+      "values": {
+        "f001": 0.9
+      }
+    },
+    {
+      "trading_date": "2026-01-06",
+      "asset_id": "A001",
+      "available_at": "2026-01-06T15:50:00+08:00",
+      "values": {
+        "f001": 0.3
+      }
+    },
+    {
+      "trading_date": "2026-01-06",
+      "asset_id": "A002",
+      "available_at": "2026-01-06T15:50:00+08:00",
+      "values": {
+        "f001": 0.9
+      }
+    },
+    {
+      "trading_date": "2026-01-07",
+      "asset_id": "A001",
+      "available_at": "2026-01-07T15:50:00+08:00",
+      "values": {
+        "f001": 0.7
+      }
+    },
+    {
+      "trading_date": "2026-01-07",
+      "asset_id": "A002",
+      "available_at": "2026-01-07T15:50:00+08:00",
+      "values": {
+        "f001": 0.8
+      }
+    }
+  ]
+}

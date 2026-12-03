@@ -1,6 +1,7 @@
+import { translate } from './i18n'
 import type { components } from './api.generated'
 
-type Schema = components['schemas']
+export type Schema = components['schemas']
 export type Catalog = Schema['Catalog']
 export type Submission = Schema['Submission']
 export type Run = Schema['Run']
@@ -31,7 +32,7 @@ async function request(path: string, init?: RequestInit): Promise<Response> {
   if (!response.ok) {
     const error = await response.json().catch(() => null)
     const message = typeof error?.message === 'string' ? error.message : (
-      response.status === 422 ? '请检查输入字段' : `请求失败（${response.status}），请重试`
+      response.status === 422 ? translate("请检查输入字段") : translate("请求失败（{0}），请重试", response.status)
     )
     throw new ApiError(response.status, message, typeof error?.code === 'string' ? error.code : undefined)
   }
@@ -68,9 +69,27 @@ export const api = {
   team: (id: string, signal: AbortSignal) => json<Team>(`/teams/${encodeURIComponent(id)}`, { signal }),
   createTeam: (body: Schema['TeamCreate'], csrf: string) => json<Schema['CreatedTeam']>('/teams', post(body, csrf)),
   joinTeam: (body: Schema['JoinTeam'], csrf: string) => json<Team>('/teams/join', post(body, csrf)),
-  catalog: (signal: AbortSignal) => json<Catalog>('/catalog', { signal }),
+  datasets: (signal: AbortSignal) => json<Schema['CatalogEntry'][]>(competitionPath + '/datasets', { signal }),
+  submission: (id: string, signal: AbortSignal, auth: boolean) => json<Submission>('/submissions/' + encodeURIComponent(id), { signal, credentials: validationCredentials(auth) }),
+  smoke: (id: string, key: string, csrf: string) => json<Run>('/submissions/' + encodeURIComponent(id) + '/smoke-tests', post(undefined, csrf, { 'Idempotency-Key': key })),
+  smokeStatus: (id: string, signal: AbortSignal) =>
+    json<Schema['SmokeStatus']>(`/submissions/${encodeURIComponent(id)}/smoke-tests/latest`, { signal }),
   validationDatasets: (signal: AbortSignal) =>
     json<Catalog['datasets']>(`${competitionPath}/datasets?partition=validation`, { signal }),
+  result: (id: string, signal: AbortSignal, auth: boolean) => runPart<Result>(id, 'result', signal, auth),
+  replay: (id: string, signal: AbortSignal, auth: boolean) => runPart<ReplayMarket>(id, 'replay', signal, auth),
+  officialReplay: (id: string, signal: AbortSignal) =>
+    json<ReplayMarket>(`/admin/runs/${encodeURIComponent(id)}/replay`, { signal }),
+  trace: async (id: string, auth: boolean, official: boolean) =>
+    (await request(`${official ? '/admin' : ''}/runs/${encodeURIComponent(id)}/trace`, {
+      credentials: validationCredentials(auth),
+    })).blob(),
+  downloadLink: (body: Schema['DatasetDownload'] | Schema['UploadDownload'] | Schema['AttachmentDownload'], csrf: string) =>
+    json<Schema['DownloadLink']>('/download-links', post(body, csrf)),
+  attempts: (id: string, signal: AbortSignal, auth: boolean) => runPart<Schema['RunAttempt'][]>(id, 'attempts', signal, auth),
+  shortfalls: (id: string, offset: number, signal: AbortSignal, auth: boolean) =>
+    runPart<Schema['OrderShortfall'][]>(id, 'order-shortfalls?limit=50&offset=' + offset, signal, auth),
+  catalog: (signal: AbortSignal) => json<Catalog>('/catalog', { signal }),
   submissions: (signal: AbortSignal, authenticated: boolean, offset = 0, limit?: number) =>
     json<Submission[]>(limit === undefined ? '/submissions' : `/submissions?offset=${offset}&limit=${limit}`,
       { signal, credentials: validationCredentials(authenticated) }),
@@ -84,18 +103,6 @@ export const api = {
   equity: (id: string, signal: AbortSignal, auth: boolean) => runPart<Schema['EquityPoint'][]>(id, 'equity', signal, auth),
   trades: (id: string, offset: number, limit: number, signal: AbortSignal, auth: boolean) =>
     runPart<Schema['TradePage']>(id, `trades?offset=${offset}&limit=${limit}`, signal, auth),
-  result: (id: string, signal: AbortSignal, auth: boolean) => runPart<Result>(id, 'result', signal, auth),
-  replay: (id: string, signal: AbortSignal, auth: boolean) => runPart<ReplayMarket>(id, 'replay', signal, auth),
-  officialReplay: (id: string, signal: AbortSignal) =>
-    json<ReplayMarket>(`/admin/runs/${encodeURIComponent(id)}/replay`, { signal }),
-  trace: async (id: string, auth: boolean, official: boolean) =>
-    (await request(`${official ? '/admin' : ''}/runs/${encodeURIComponent(id)}/trace`, {
-      credentials: validationCredentials(auth),
-    })).blob(),
-  smokeStatus: (id: string, signal: AbortSignal) =>
-    json<Schema['SmokeStatus']>(`/submissions/${encodeURIComponent(id)}/smoke-tests/latest`, { signal }),
-  startSmoke: (id: string, key: string, csrf: string) =>
-    json<Run>(`/submissions/${encodeURIComponent(id)}/smoke-tests`, post(undefined, csrf, { 'Idempotency-Key': key })),
   competition: (signal: AbortSignal) => json<Competition>(competitionPath, { signal }),
   selection: (signal: AbortSignal) => json<Selection>(`${competitionPath}/final-selection`, { signal }),
   choose: (body: Schema['SelectionInput'], csrf: string) =>
@@ -110,6 +117,17 @@ export const api = {
   },
   completeUpload: (id: string, key: string, csrf: string) =>
     json<Upload>(`/uploads/${encodeURIComponent(id)}/complete`, post(undefined, csrf, { 'Idempotency-Key': key })),
+  transferCaptain: (team: string, member_id: string, csrf: string) =>
+    json<Team>('/teams/' + encodeURIComponent(team) + '/captain', post({ member_id }, csrf, undefined, 'PUT')),
+  attachReport: (file: File, csrf: string) => json<Schema['ReportAttachment']>('/report-attachments?' + new URLSearchParams({ name: file.name }), {
+    method: 'POST', headers: { 'Content-Type': 'application/octet-stream', 'X-CSRF-Token': csrf }, body: file,
+  }),
+  correctBatch: (body: Schema['CorrectionInput'], csrf: string) => json<Schema['OfficialBatch']>('/admin/official-runs/corrections', post(body, csrf)),
+  publishedVersion: (id: string, signal?: AbortSignal) => json<Leaderboard>(competitionPath + '/leaderboards/' + encodeURIComponent(id), { signal }),
+  evidence: (id: string, signal: AbortSignal) => json<Schema['LeaderboardEvidence']>('/admin/leaderboards/' + encodeURIComponent(id) + '/evidence', { signal }),
+  operations: (signal: AbortSignal) => json<Schema['OperationsStatus']>('/admin/operations', { signal }),
+  audit: (after: number, signal: AbortSignal) => json<Schema['AuditEvent'][]>('/admin/audit-events?limit=20&after_id=' + after, { signal }),
+  invite: (role: Schema['RegistrationInvite']['role'], csrf: string) => json<Schema['IssuedInvite']>('/admin/invites', post({ role }, csrf)),
   configure: (body: CompetitionSettings, csrf: string) =>
     json<Competition>(`/admin${competitionPath}`, post(body, csrf, undefined, 'PUT')),
   freeze: (csrf: string) => json<Schema['FreezeSummary']>(`/admin${competitionPath}/freeze`, post(undefined, csrf)),

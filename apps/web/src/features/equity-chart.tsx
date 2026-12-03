@@ -1,6 +1,8 @@
+import { useLanguage } from '../i18n'
 import { LineChart } from 'echarts/charts'
 import { GridComponent, TooltipComponent } from 'echarts/components'
 import { init, use } from 'echarts/core'
+import { graphic } from 'echarts/core'
 import { CanvasRenderer } from 'echarts/renderers'
 import { useEffect, useRef } from 'react'
 import type { Result } from '../api'
@@ -8,9 +10,8 @@ import { formatMoney } from '../format'
 
 use([LineChart, GridComponent, TooltipComponent, CanvasRenderer])
 
-const axisNumber = new Intl.NumberFormat('zh-CN', { maximumFractionDigits: 2 })
-
 export default function EquityChart({ points }: { points: Result['equity'] }) {
+  const { t, language } = useLanguage()
   const container = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
@@ -18,6 +19,7 @@ export default function EquityChart({ points }: { points: Result['equity'] }) {
     if (!element) return
 
     const chart = init(element)
+    const axisNumber = new Intl.NumberFormat(language, { maximumFractionDigits: 2 })
     const applyTheme = () => {
       const css = getComputedStyle(element)
       const axis = css.getPropertyValue('--aq-color-chart-axis').trim()
@@ -37,7 +39,7 @@ export default function EquityChart({ points }: { points: Result['equity'] }) {
       },
       xAxis: {
         type: 'category',
-        boundaryGap: true,
+        boundaryGap: false,
         data: points.map((point) => point.trading_date),
         axisTick: { show: false },
         axisLabel: { color: axis, hideOverlap: true },
@@ -51,15 +53,11 @@ export default function EquityChart({ points }: { points: Result['equity'] }) {
       },
       series: [{
         type: 'line',
-        name: '净值',
+        name: t("净值"),
         data: points.map((point) => Number(point.equity)),
         lineStyle: { color: line, width: 2 },
         itemStyle: { color: line },
-        areaStyle: {
-          opacity: 0.16,
-          color: { type: 'linear', x: 0, y: 0, x2: 0, y2: 1,
-            colorStops: [{ offset: 0, color: line }, { offset: 1, color: 'transparent' }] },
-        },
+        areaStyle: { color: new graphic.LinearGradient(0, 0, 0, 1, [{ offset: 0, color: line }, { offset: 1, color: 'transparent' }]), opacity: 0.36 },
         symbolSize: 8,
         showSymbol: points.length <= 30,
       }],
@@ -75,7 +73,7 @@ export default function EquityChart({ points }: { points: Result['equity'] }) {
       theme.disconnect()
       chart.dispose()
     }
-  }, [points])
+  }, [points, language])
 
   return <div ref={container} className="equity-chart" aria-hidden="true" />
 }

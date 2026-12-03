@@ -80,7 +80,7 @@ class DatasetManifest(Contract):
     id: DatasetId
     name: Title
     partition: Partition
-    schema_version: Literal["1"] = "1"
+    schema_version: Literal["1", "3"] = "1"
     source: str
     availability_policy: str
     source_batches: Annotated[tuple[SourceBatch, ...], Field(min_length=1)]

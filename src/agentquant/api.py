@@ -10,7 +10,7 @@ from typing import Annotated
 from uuid import UUID
 
 from fastapi import FastAPI, Query, Request
-from fastapi.responses import JSONResponse, Response
+from fastapi.responses import JSONResponse, Response, StreamingResponse
 
 from . import accounts, competition, downloads, operations, reviews, uploads
 from .contracts import (
@@ -25,6 +25,8 @@ from .contracts import (
     OrderShortfall,
     Run,
     RunAttempt,
+    ReplayMarket,
+    SmokeStatus,
     Submission,
     TradePage,
 )
@@ -32,7 +34,8 @@ from .datasets import load_manifest
 from .demo_catalog import CATALOG, DATASET_ID, RULES_VERSION
 from .evaluator import MarketDataError
 from .http import ApiError, IdempotencyKey, Store, request_id
-from .jobs import ArchiveExecutionUnavailable, ArchiveUnavailable, IdempotencyConflict, JobStore, local_database
+from .jobs import ArchiveExecutionUnavailable, ArchiveUnavailable, IdempotencyConflict, JobStore, local_database, read_run
+from .replay import replay_market, trace_lines
 from .strategy_package import configured_sandbox
 
 
@@ -150,6 +153,29 @@ def create_app(
             raise ApiError(404, "RUN_NOT_FOUND", "该冒烟测试不存在")
         return entry[0]
 
+    @app.get(f"{prefix}/submissions/{{submission_id}}/smoke-tests/latest",
+             operation_id="getSubmissionSmokeStatus", responses=not_found)
+    def latest_smoke(submission_id: UUID, request: Request, jobs: Store, current: accounts.Authenticated) -> SmokeStatus:
+        team = accounts.require_team(current)
+        submission = jobs.get_submission(submission_id, team)
+        if submission is None:
+            raise ApiError(404, "SUBMISSION_NOT_FOUND", "该提交不存在")
+        sandbox = request.app.state.sandbox
+        with jobs.connect() as db:
+            row = db.execute(
+                """SELECT * FROM runs WHERE team_id = ? AND submission_id = ?
+                   AND json_extract(spec, '$.kind') = 'smoke' ORDER BY rowid DESC LIMIT 1""",
+                (team, str(submission_id)),
+            ).fetchone()
+            try:
+                competition.ready_archive(db, submission, team, sandbox)
+                passed = True
+            except ApiError as error:
+                if error.code != "STRATEGY_SMOKE_TEST_REQUIRED":
+                    raise
+                passed = False
+        return SmokeStatus(configured=sandbox is not None, passed=passed, latest=read_run(row) if row else None)
+
     @app.post(f"{prefix}/runs", status_code=202, operation_id="createRun",
               responses={**not_found, 409: {"model": ErrorResponse}, 429: {"model": ErrorResponse}})
     def create_run(
@@ -186,14 +212,17 @@ def create_app(
             raise ApiError(404, "RUN_NOT_FOUND", "该验证任务不存在")
         return entry[0]
 
-    @app.get(f"{prefix}/runs/{{run_id}}/result", operation_id="getResult", responses=result_errors)
-    def run_result(run_id: UUID, jobs: Store, team: accounts.ValidationTeam) -> EvaluationResult:
+    def successful_validation(run_id: UUID, jobs: JobStore, team: str) -> tuple[Run, EvaluationResult]:
         entry = jobs.get_run(run_id, team)
         if entry is None:
             raise ApiError(404, "RUN_NOT_FOUND", "该验证任务不存在")
         if entry[1] is None:
             raise ApiError(409, "RESULT_UNAVAILABLE", "该任务暂无成功结果")
-        return entry[1]
+        return entry[0], entry[1]
+
+    @app.get(f"{prefix}/runs/{{run_id}}/result", operation_id="getResult", responses=result_errors)
+    def run_result(run_id: UUID, jobs: Store, team: accounts.ValidationTeam) -> EvaluationResult:
+        return successful_validation(run_id, jobs, team)[1]
 
     @app.get(f"{prefix}/runs/{{run_id}}/metrics", operation_id="getRunMetrics", responses=result_errors)
     def run_metrics(run_id: UUID, jobs: Store, team: accounts.ValidationTeam) -> Metrics:
@@ -227,6 +256,26 @@ def create_app(
             headers={"Content-Disposition": f'attachment; filename="{run_id}.json"', "Cache-Control": "private, no-store"},
         )
 
+    @app.get(f"{prefix}/runs/{{run_id}}/replay", operation_id="getRunReplay", responses=result_errors)
+    def run_replay(run_id: UUID, jobs: Store, team: accounts.ValidationTeam) -> ReplayMarket:
+        run, result = successful_validation(run_id, jobs, team)
+        return replay_market(result, include_fixture=run.dataset_id == DATASET_ID)
+
+    @app.get(f"{prefix}/runs/{{run_id}}/trace", operation_id="downloadRunTrace", responses=result_errors,
+             response_class=StreamingResponse)
+    def download_trace(run_id: UUID, jobs: Store, team: accounts.ValidationTeam) -> StreamingResponse:
+        return trace_response(*successful_validation(run_id, jobs, team))
+
+    @app.get(f"{prefix}/admin/runs/{{run_id}}/replay", operation_id="getOfficialReplay", responses=result_errors)
+    def official_replay(run_id: UUID, jobs: Store, current: accounts.Authenticated) -> ReplayMarket:
+        _, result = competition.successful_official_run(run_id, current, jobs)
+        return replay_market(result)
+
+    @app.get(f"{prefix}/admin/runs/{{run_id}}/trace", operation_id="downloadOfficialTrace", responses=result_errors,
+             response_class=StreamingResponse)
+    def official_trace(run_id: UUID, jobs: Store, current: accounts.Authenticated) -> StreamingResponse:
+        return trace_response(*competition.successful_official_run(run_id, current, jobs))
+
     @app.get(f"{prefix}/runs/{{run_id}}/order-shortfalls", operation_id="listOrderShortfalls", responses=result_errors)
     def order_shortfalls(
         run_id: UUID, jobs: Store, team: accounts.ValidationTeam,
@@ -251,6 +300,14 @@ def create_app(
         )
 
     return app
+
+
+def trace_response(run: Run, result: EvaluationResult) -> StreamingResponse:
+    return StreamingResponse(
+        trace_lines(run, result), media_type="application/x-ndjson",
+        headers={"Content-Disposition": f'attachment; filename="trace-{run.id}.jsonl"',
+                 "Cache-Control": "private, no-store"},
+    )
 
 
 app = create_app()

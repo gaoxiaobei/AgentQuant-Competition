@@ -1,0 +1,69 @@
+import { useMutation, useQuery } from '@tanstack/react-query'
+import { lazy, Suspense } from 'react'
+import { api } from '../api'
+import type { Result } from '../api'
+import { formatMoney } from '../format'
+import { resultPart } from '../queries'
+import { Feedback, Loading } from '../ui'
+
+const TradeReplay = lazy(() => import('./trade-replay'))
+const adjustmentLabels = {
+  DIVIDEND: '确认分红',
+  SHARE_CHANGE: '股数变更',
+  CASH_SETTLEMENT: '现金结算',
+  PAYMENT: '应收到账',
+  LEGACY_ACTION: '公司行动',
+}
+
+export function ResultReplay({ scope, runId, officialResult }: {
+  scope: string
+  runId: string
+  officialResult?: Result
+}) {
+  const auth = scope !== 'demo'
+  const official = officialResult !== undefined
+  const replay = useQuery(resultPart(scope, runId, 'replay', signal =>
+    official ? api.officialReplay(runId, signal) : api.replay(runId, signal, auth)))
+  const validation = useQuery({
+    ...resultPart(scope, runId, 'result', signal => api.result(runId, signal, auth)),
+    enabled: !official,
+  })
+  const result = officialResult ?? validation.data
+  const download = useMutation({
+    mutationFn: () => api.trace(runId, auth, official),
+    onSuccess: blob => {
+      const url = URL.createObjectURL(blob)
+      const anchor = document.createElement('a')
+      anchor.href = url
+      anchor.download = `trace-${runId}.jsonl`
+      anchor.click()
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000)
+    },
+  })
+  return <>
+    {replay.error && <Feedback error={replay.error} retry={() => void replay.refetch()} />}
+    {validation.error && <Feedback error={validation.error} retry={() => void validation.refetch()} />}
+    {(replay.isPending || (!official && validation.isPending)) && <Loading>正在读取回放…</Loading>}
+    {replay.data && result && <Suspense fallback={<Loading>正在加载交易回放…</Loading>}>
+      <TradeReplay market={replay.data} result={result} actions={
+        <button className="replay-export" disabled={download.isPending} onClick={() => download.mutate()}>
+          {download.isPending ? '正在导出…' : '导出 Trace'}
+        </button>
+      } />
+    </Suspense>}
+    {download.error && <Feedback error={download.error} />}
+    {!!result?.adjustments?.length && <details className="panel">
+      <summary>公司行动 · {result.adjustments.length} 条</summary>
+      <div className="table-scroll">
+        <table>
+          <thead><tr><th>日期</th><th>标的</th><th>事项</th><th>现金变动</th><th>应收变动</th><th>股数变动</th></tr></thead>
+          <tbody>{result.adjustments.map((item, index) => <tr key={index}>
+            <td>{item.trading_date}</td><td>{item.asset_id}</td><td>{adjustmentLabels[item.kind]}</td>
+            <td>{formatMoney(item.cash_delta)}</td><td>{formatMoney(item.receivable_delta)}</td>
+            <td>{item.shares_delta}</td>
+          </tr>)}</tbody>
+        </table>
+      </div>
+    </details>}
+  </>
+}

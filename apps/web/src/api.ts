@@ -9,6 +9,16 @@ export type Login = Schema['Login']
 export type Register = Schema['Register']
 export type Identity = Schema['Identity']
 export type Team = Schema['Team']
+export type Competition = Schema['CompetitionState']
+export type Selection = Schema['Selection']
+export type Upload = Schema['Upload']
+export type Leaderboard = Schema['Leaderboard']
+export type Assignment = Schema['Assignment']
+type SettingsInput = Schema['CompetitionSettings-Input']
+export type CompetitionSettings = Omit<SettingsInput, 'max_worker_attempts' | 'official_dataset_id'> &
+  Partial<Pick<SettingsInput, 'max_worker_attempts' | 'official_dataset_id'>>
+export type ReplayMarket = Schema['ReplayMarket']
+export const competitionPath = '/competitions/track-2'
 
 export class ApiError extends Error {
   constructor(readonly status: number, message: string, readonly code?: string) {
@@ -33,11 +43,17 @@ async function json<T>(path: string, init?: RequestInit): Promise<T> {
   return response.json() as Promise<T>
 }
 
-function post(body?: object, csrf?: string, extraHeaders?: Record<string, string>): RequestInit {
+function post(body?: object, csrf?: string, extraHeaders?: Record<string, string>, method = 'POST'): RequestInit {
   const headers = new Headers(extraHeaders)
   if (csrf) headers.set('X-CSRF-Token', csrf)
   if (body) headers.set('Content-Type', 'application/json')
-  return { method: 'POST', headers, body: body && JSON.stringify(body) }
+  return { method, headers, body: body && JSON.stringify(body) }
+}
+
+function runPart<T>(id: string, part: string, signal: AbortSignal, authenticated: boolean) {
+  return json<T>(`/runs/${encodeURIComponent(id)}/${part}`, {
+    signal, credentials: validationCredentials(authenticated),
+  })
 }
 
 function validationCredentials(authenticated: boolean): RequestCredentials {
@@ -53,14 +69,67 @@ export const api = {
   createTeam: (body: Schema['TeamCreate'], csrf: string) => json<Schema['CreatedTeam']>('/teams', post(body, csrf)),
   joinTeam: (body: Schema['JoinTeam'], csrf: string) => json<Team>('/teams/join', post(body, csrf)),
   catalog: (signal: AbortSignal) => json<Catalog>('/catalog', { signal }),
-  submissions: (signal: AbortSignal, authenticated: boolean) =>
-    json<Submission[]>('/submissions', { signal, credentials: validationCredentials(authenticated) }),
+  validationDatasets: (signal: AbortSignal) =>
+    json<Catalog['datasets']>(`${competitionPath}/datasets?partition=validation`, { signal }),
+  submissions: (signal: AbortSignal, authenticated: boolean, offset = 0, limit?: number) =>
+    json<Submission[]>(limit === undefined ? '/submissions' : `/submissions?offset=${offset}&limit=${limit}`,
+      { signal, credentials: validationCredentials(authenticated) }),
   submit: (body: Schema['CreateSubmission'], csrf?: string) =>
     json<Submission>('/submissions', { ...post(body, csrf), credentials: validationCredentials(Boolean(csrf)) }),
   start: (body: Schema['CreateRun'], key: string, csrf?: string) =>
     json<Run>('/runs', { ...post(body, csrf, { 'Idempotency-Key': key }), credentials: validationCredentials(Boolean(csrf)) }),
   run: (id: string, signal: AbortSignal, authenticated: boolean) =>
     json<Run>(`/runs/${encodeURIComponent(id)}`, { signal, credentials: validationCredentials(authenticated) }),
-  result: (id: string, signal: AbortSignal, authenticated: boolean) =>
-    json<Result>(`/runs/${encodeURIComponent(id)}/result`, { signal, credentials: validationCredentials(authenticated) }),
+  metrics: (id: string, signal: AbortSignal, auth: boolean) => runPart<Schema['Metrics']>(id, 'metrics', signal, auth),
+  equity: (id: string, signal: AbortSignal, auth: boolean) => runPart<Schema['EquityPoint'][]>(id, 'equity', signal, auth),
+  trades: (id: string, offset: number, limit: number, signal: AbortSignal, auth: boolean) =>
+    runPart<Schema['TradePage']>(id, `trades?offset=${offset}&limit=${limit}`, signal, auth),
+  result: (id: string, signal: AbortSignal, auth: boolean) => runPart<Result>(id, 'result', signal, auth),
+  replay: (id: string, signal: AbortSignal, auth: boolean) => runPart<ReplayMarket>(id, 'replay', signal, auth),
+  officialReplay: (id: string, signal: AbortSignal) =>
+    json<ReplayMarket>(`/admin/runs/${encodeURIComponent(id)}/replay`, { signal }),
+  trace: async (id: string, auth: boolean, official: boolean) =>
+    (await request(`${official ? '/admin' : ''}/runs/${encodeURIComponent(id)}/trace`, {
+      credentials: validationCredentials(auth),
+    })).blob(),
+  smokeStatus: (id: string, signal: AbortSignal) =>
+    json<Schema['SmokeStatus']>(`/submissions/${encodeURIComponent(id)}/smoke-tests/latest`, { signal }),
+  startSmoke: (id: string, key: string, csrf: string) =>
+    json<Run>(`/submissions/${encodeURIComponent(id)}/smoke-tests`, post(undefined, csrf, { 'Idempotency-Key': key })),
+  competition: (signal: AbortSignal) => json<Competition>(competitionPath, { signal }),
+  selection: (signal: AbortSignal) => json<Selection>(`${competitionPath}/final-selection`, { signal }),
+  choose: (body: Schema['SelectionInput'], csrf: string) =>
+    json<Selection>(`${competitionPath}/final-selection`, post(body, csrf, undefined, 'PUT')),
+  receipt: (signal: AbortSignal) => json<Schema['FreezeReceipt']>(`${competitionPath}/freeze-receipt`, { signal }),
+  registerUpload: (body: Schema['UploadInput'], csrf: string) => json<Upload>('/uploads', post(body, csrf)),
+  upload: (id: string) => json<Upload>(`/uploads/${encodeURIComponent(id)}`),
+  putUpload: async (id: string, file: File, csrf: string) => {
+    await request(`/uploads/${encodeURIComponent(id)}/content`, {
+      method: 'PUT', body: file, headers: { 'X-CSRF-Token': csrf, 'Content-Type': 'application/zip' },
+    })
+  },
+  completeUpload: (id: string, key: string, csrf: string) =>
+    json<Upload>(`/uploads/${encodeURIComponent(id)}/complete`, post(undefined, csrf, { 'Idempotency-Key': key })),
+  configure: (body: CompetitionSettings, csrf: string) =>
+    json<Competition>(`/admin${competitionPath}`, post(body, csrf, undefined, 'PUT')),
+  freeze: (csrf: string) => json<Schema['FreezeSummary']>(`/admin${competitionPath}/freeze`, post(undefined, csrf)),
+  officialBatch: (id: string, signal?: AbortSignal) =>
+    json<Schema['OfficialBatch']>(`/admin/official-runs/${encodeURIComponent(id)}`, { signal }),
+  createOfficialBatch: (csrf: string) => json<Schema['OfficialBatch']>('/admin/official-runs', post(undefined, csrf)),
+  retryOfficialRun: (id: string, reason: string, csrf: string) =>
+    json<Schema['OfficialRun']>(`/admin/runs/${encodeURIComponent(id)}/retry`, post({ reason }, csrf)),
+  officialResult: (id: string, signal: AbortSignal) =>
+    json<Result>(`/admin/runs/${encodeURIComponent(id)}/result`, { signal }),
+  excludeRun: (id: string, body: Schema['ExclusionInput'], csrf: string) =>
+    json<Schema['ExclusionDecision']>(`/admin/runs/${encodeURIComponent(id)}/leaderboard-exclusion`, post(body, csrf, undefined, 'PUT')),
+  leaderboard: (signal?: AbortSignal) => json<Leaderboard>(`${competitionPath}/leaderboard`, { signal }),
+  previewLeaderboard: (csrf: string) => json<Leaderboard>('/admin/leaderboards', post(undefined, csrf)),
+  publishLeaderboard: (id: string, csrf: string) =>
+    json<Leaderboard>(`/admin/leaderboards/${encodeURIComponent(id)}/publish`, post(undefined, csrf)),
+  reports: (admin: boolean, signal: AbortSignal) => json<Schema['Report'][]>(admin ? '/admin/reports' : '/reports', { signal }),
+  submitReport: (body: Schema['ReportInput'], csrf: string) => json<Schema['Report']>('/reports', post(body, csrf)),
+  assignReview: (body: Schema['AssignmentInput'], csrf: string) => json<Assignment>('/admin/review-assignments', post(body, csrf)),
+  assignments: (signal: AbortSignal) => json<Assignment[]>('/reviews/assignments', { signal }),
+  review: (id: string, body: Schema['ReviewInput'], csrf: string) =>
+    json<Schema['Review']>(`/reviews/${encodeURIComponent(id)}`, post(body, csrf, undefined, 'PUT')),
 }

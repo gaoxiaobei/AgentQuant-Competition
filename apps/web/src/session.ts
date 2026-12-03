@@ -5,7 +5,7 @@ import type { Identity } from './api'
 
 type Session = { kind: 'authenticated'; identity: Identity } | { kind: 'anonymous' } | { kind: 'expired' }
 
-export type ValidationAccess = { scope: string; csrf?: string }
+export type ValidationAccess = { scope: string; csrf?: string; captain?: boolean }
 
 export const sessionQuery = queryOptions({
   queryKey: ['session'],
@@ -22,7 +22,8 @@ export const sessionQuery = queryOptions({
   },
 })
 
-const privateQueries = { queryKey: ['participant'] }
+const privateQueries = { predicate: ({ queryKey }: { queryKey: readonly unknown[] }) =>
+  queryKey[0] === 'participant' || queryKey[0] === 'admin' || queryKey[0] === 'reviewer' }
 
 export function setSession(client: QueryClient, session: Session) {
   void client.cancelQueries({ queryKey: sessionQuery.queryKey })

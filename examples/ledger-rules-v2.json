@@ -1,0 +1,12 @@
+{
+  "version": "hand-ledger-rules-v2",
+  "initial_cash": "100000.00",
+  "fee_bps": "2",
+  "min_commission": "5.00",
+  "sell_tax_bps": "5",
+  "transfer_fee_bps": "0.1",
+  "slippage_bps": "0",
+  "lot_size": 100,
+  "max_participation_bps": 1000,
+  "execution_model": "next_open_cash_reserved"
+}

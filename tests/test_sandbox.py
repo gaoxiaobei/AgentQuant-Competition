@@ -74,12 +74,15 @@ def on_day(snapshot):
         }).raise_for_status().json()
         run_request = {"submission_id": submission["id"], "dataset_id": "synthetic-v1"}
         assert owner.post("/api/v1/runs", json=run_request, headers={"Idempotency-Key": "validation"}).status_code == 409
+        readiness = f"/api/v1/submissions/{submission['id']}/smoke-tests/latest"
+        assert owner.get(readiness).raise_for_status().json() == {"configured": True, "passed": False, "latest": None}
         smoke = owner.post(
             f"/api/v1/submissions/{submission['id']}/smoke-tests", headers={"Idempotency-Key": "smoke"},
         ).raise_for_status().json()
         assert run_once(app.state.jobs)
         status = owner.get(f"/api/v1/smoke-tests/{smoke['id']}").raise_for_status().json()
         assert status["status"] == "SUCCEEDED", status
+        assert owner.get(readiness).raise_for_status().json() == {"configured": True, "passed": True, "latest": status}
         validation = owner.post(
             "/api/v1/runs", json=run_request, headers={"Idempotency-Key": "validation"},
         ).raise_for_status().json()
@@ -98,3 +101,6 @@ def on_day(snapshot):
         run_id = batch["runs"][0]["run"]["id"]
         result = organizer.get(f"/api/v1/admin/runs/{run_id}/result").raise_for_status().json()
         assert result["metrics"]["final_equity"] == "100000.00"
+        assert owner.get(f"/api/v1/admin/runs/{run_id}/trace").status_code == 403
+        trace = organizer.get(f"/api/v1/admin/runs/{run_id}/trace").raise_for_status()
+        assert json.loads(trace.text.splitlines()[0])["kind"] == "official"

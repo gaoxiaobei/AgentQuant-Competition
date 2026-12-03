@@ -320,12 +320,15 @@ def configure(competition_id: str, data: CompetitionSettings, current: Authentic
 
 
 @router.get("/competitions/{competition_id}/datasets", operation_id="listDatasets")
-def list_datasets(competition_id: str, current: Authenticated) -> tuple[CatalogEntry, ...]:
+def list_datasets(competition_id: str, current: Authenticated,
+                  partition: Literal["training", "validation"] | None = None) -> tuple[CatalogEntry, ...]:
     ensure_competition(competition_id)
     team = require_team(current)
     try:
-        return CATALOG.datasets + tuple(
+        bundled = () if partition == "training" else CATALOG.datasets
+        return bundled + tuple(
             CatalogEntry(id=item.id, name=item.name) for item in published_manifests(team)
+            if partition is None or item.partition == partition
         )
     except MarketDataError as error:
         raise ApiError(503, "DATASET_UNAVAILABLE", "数据目录暂不可用") from error
@@ -587,16 +590,20 @@ def get_batch(batch_id: UUID, current: Authenticated, jobs: Store) -> OfficialBa
 
 @router.get("/admin/runs/{run_id}/result", operation_id="getOfficialResult")
 def official_result(run_id: UUID, current: Authenticated, jobs: Store) -> EvaluationResult:
+    return successful_official_run(run_id, current, jobs)[1]
+
+
+def successful_official_run(run_id: UUID, current: Session, jobs: JobStore) -> tuple[Run, EvaluationResult]:
     require_role(current, "organizer")
     with jobs.connect() as db:
         row = db.execute(
-            "SELECT r.result FROM runs r JOIN official_runs o ON o.run_id = r.id WHERE r.id = ?", (str(run_id),),
+            "SELECT r.* FROM runs r JOIN official_runs o ON o.run_id = r.id WHERE r.id = ?", (str(run_id),),
         ).fetchone()
     if row is None:
         raise ApiError(404, "RUN_NOT_FOUND", "该正式任务不存在")
     if row["result"] is None:
         raise ApiError(409, "RESULT_UNAVAILABLE", "该任务暂无成功结果")
-    return EvaluationResult.model_validate_json(row["result"])
+    return read_run(row), EvaluationResult.model_validate_json(row["result"])
 
 
 @router.post("/admin/runs/{run_id}/retry", status_code=202, operation_id="retryOfficialRun")

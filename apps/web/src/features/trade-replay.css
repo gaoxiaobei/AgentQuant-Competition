@@ -1,0 +1,364 @@
+/* The replay is a single trading surface, with a shared clock and account. */
+.replay {
+  --replay-line: #2a333c;
+  background: #171e26;
+  color: #d7dfe5;
+  border: 1px solid #283039;
+  border-radius: 7px;
+  margin-bottom: 24px;
+  overflow: hidden;
+  color-scheme: dark;
+}
+.replay-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 18px;
+  border-bottom: 1px solid var(--replay-line);
+  padding: 18px 22px;
+}
+.replay-heading > div {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+.replay-heading h2 {
+  color: #e4e9ed;
+  font-size: 15px;
+  white-space: nowrap;
+  font-weight: 500;
+}
+.replay-status {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #7bbac8;
+  box-shadow: 0 0 10px #7bbac833;
+}
+.replay-strategy {
+  font-size: 12px;
+  color: #77858f;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.replay-heading select {
+  width: 180px;
+  font-size: 13px;
+  padding: 6px 10px;
+  border-color: #35404b;
+  background: #202933;
+  color: #becbd3;
+}
+.replay-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 274px;
+}
+.replay-market {
+  min-width: 0;
+  padding: 20px 20px 10px;
+}
+.replay-quote {
+  display: flex;
+  align-items: center;
+  gap: 28px;
+  padding: 0 22px 8px;
+}
+.replay-quote > div:first-child {
+  display: grid;
+  gap: 3px;
+}
+.replay-quote strong {
+  font-size: 19px;
+  font-weight: 500;
+  letter-spacing: 0.5px;
+}
+.replay-quote span {
+  color: #7c8b96;
+  font-size: 12px;
+}
+.replay-quote > div:nth-child(2) {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+}
+.replay-quote b {
+  color: #becbd6;
+  font-size: 21px;
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+.trade-legend {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 11px;
+  color: #84939e;
+}
+.trade-legend i {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  margin-left: 10px;
+}
+.buy-dot {
+  background: #f09070;
+}
+.sell-dot {
+  background: #55c5b2;
+}
+.equity-caption {
+  border-top: 1px solid var(--replay-line);
+  padding: 14px 22px 0;
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  font-size: 12px;
+  color: #7c8a95;
+}
+.equity-caption > strong {
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+.equity-caption > span:last-child {
+  margin-left: auto;
+}
+.replay-account {
+  border-left: 1px solid var(--replay-line);
+  padding: 23px 22px 15px;
+  background: #1b232c;
+  min-width: 0;
+}
+.account-profit > span {
+  color: #8996a1;
+  font-size: 12px;
+}
+.account-profit > strong {
+  display: block;
+  font-size: 34px;
+  font-weight: 400;
+  line-height: 1.2;
+  margin: 8px 0 9px;
+  letter-spacing: -1.3px;
+  font-variant-numeric: tabular-nums;
+}
+.account-profit > div {
+  display: flex;
+  justify-content: space-between;
+  font-size: 12px;
+  color: #8796a2;
+}
+.account-profit b {
+  font-weight: 400;
+}
+.replay-up {
+  color: #f09070 !important;
+}
+.replay-down {
+  color: #55c5b2 !important;
+}
+.account-summary {
+  margin: 16px 0 14px;
+  padding: 12px 0;
+  border-top: 1px solid var(--replay-line);
+  border-bottom: 1px solid var(--replay-line);
+  display: grid;
+  gap: 7px;
+}
+.account-summary > div {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+}
+.account-summary dt {
+  font-size: 12px;
+  color: #788994;
+}
+.account-summary dd {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 400;
+  color: #b9c6cf;
+  font-variant-numeric: tabular-nums;
+}
+.replay-watch-heading {
+  display: flex;
+  justify-content: space-between;
+  color: #71818f;
+  font-size: 11px;
+  margin-bottom: 7px;
+  padding: 0 8px;
+}
+.replay-watchlist {
+  display: grid;
+  gap: 2px;
+  max-height: 244px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: #3b4652 transparent;
+}
+.replay-watchlist button {
+  min-width: 0;
+  width: 100%;
+  background: transparent;
+  color: #81919e;
+  border: 1px solid transparent;
+  justify-content: space-between;
+  font-size: 12px;
+  padding: 7px 8px;
+  border-radius: 3px;
+  min-height: 32px;
+}
+.replay-watchlist button.active {
+  background: #283541;
+  border-color: #354653;
+}
+.replay-watchlist button:hover {
+  background: #283541;
+  border-color: #354653;
+}
+.replay-watchlist button > div {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.replay-watchlist b {
+  font-size: 12px;
+  font-weight: 500;
+  color: #c4d0d7;
+}
+.replay-watchlist button > div > span {
+  font-size: 10px;
+  color: #6d8292;
+}
+.replay-watchlist button > span {
+  font-variant-numeric: tabular-nums;
+}
+.replay-day-trades {
+  min-height: 58px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 23px;
+  border-top: 1px solid var(--replay-line);
+  overflow-x: auto;
+  animation: trade-arrive 0.28s ease both;
+}
+.replay-day-trades > span {
+  font-size: 12px;
+  color: #71818f;
+  white-space: nowrap;
+}
+.replay-day-trades button {
+  flex-shrink: 0;
+  font-size: 12px;
+  border: 1px solid #303e49;
+  background: #1e2933;
+  color: #bdcbd5;
+  padding: 6px 10px;
+  min-height: 31px;
+}
+.replay-day-trades button b {
+  font-weight: 400;
+}
+.replay-day-trades button span {
+  color: #778d9c;
+}
+.replay-day-trades button:hover {
+  background: #283743;
+  border-color: #4a5c6b;
+}
+.replay-day-trades .no-trades {
+  color: #516473;
+  margin-left: 12px;
+}
+.replay-controls {
+  border-top: 1px solid var(--replay-line);
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 19px 23px;
+  background: #131b23;
+}
+.replay-play {
+  border: 0;
+  background: #e8eef1;
+  color: #253744;
+  min-width: 108px;
+  padding: 9px 13px;
+}
+.replay-play:hover:not(:disabled) {
+  background: #fff;
+  border-color: transparent;
+}
+.replay-icon {
+  padding: 7px;
+  border: 0;
+  color: #7e94a3;
+  background: transparent;
+  min-height: 32px;
+}
+.replay-icon:hover:not(:disabled) {
+  background: #273540;
+  border-color: transparent;
+}
+.replay-scrubber {
+  flex: 1;
+  min-width: 0;
+  padding: 0 10px;
+}
+.replay-scrubber > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 4px;
+  color: #a8b8c5;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.replay-scrubber > div > span {
+  color: #5e7485;
+}
+.replay-scrubber input {
+  display: block;
+  padding: 0;
+  border: 0;
+  height: 12px;
+  accent-color: #99bbc9;
+  cursor: pointer;
+}
+.replay-controls select {
+  width: 61px;
+  padding: 5px 8px;
+  font-size: 12px;
+  background: #202c36;
+  border-color: #34424d;
+  color: #9cb2c1;
+}
+.replay-empty {
+  padding: 100px 25px;
+  text-align: center;
+  font-size: 14px;
+  color: #778d9b;
+}
+.replay-export {
+  border: 1px solid #526477;
+  border-radius: 6px;
+  background: #263746;
+  color: #f2f6fb;
+  padding: 8px 11px;
+  cursor: pointer;
+}
+.replay-export:disabled { cursor: progress; }
+@media (max-width: 900px) {
+  .replay-layout { grid-template-columns: minmax(0, 1fr); }
+  .replay-account { border-left: 0; border-top: 1px solid var(--replay-line); }
+}
+@media (max-width: 600px) {
+  .replay-heading, .replay-quote, .replay-controls { flex-wrap: wrap; }
+  .replay-market { padding-inline: 8px; }
+  .replay-scrubber { min-width: 8rem; }
+}

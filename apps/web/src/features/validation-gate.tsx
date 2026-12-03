@@ -1,22 +1,25 @@
 import { useQuery } from '@tanstack/react-query'
+import { useRef } from 'react'
 import type { ReactNode } from 'react'
 import { Link, Outlet, useLocation } from 'react-router-dom'
 import { ApiError } from '../api'
 import { submissionsQuery } from '../queries'
 import { sessionQuery } from '../session'
 import type { ValidationAccess } from '../session'
+import type { WorkspaceState } from './workspace'
 import { Feedback, Loading } from '../ui'
 
 export function ValidationGate() {
   const session = useQuery(sessionQuery)
-  const demo = useQuery({ ...submissionsQuery('demo'), enabled: session.data?.kind === 'anonymous' })
   const { pathname: returnTo } = useLocation()
+  const allowsDemo = returnTo === '/' || returnTo.startsWith('/runs/')
+  const demo = useQuery({ ...submissionsQuery('demo', 0, 1), enabled: session.data?.kind === 'anonymous' && allowsDemo })
 
   if (session.isPending) return <Loading>正在读取会话…</Loading>
   if (session.isError) return <Feedback error={session.error} retry={() => void session.refetch()} />
 
   if (session.data.kind === 'authenticated') {
-    const { id, role, team_id, csrf_token } = session.data.identity
+    const { id, role, team_id, csrf_token, captain } = session.data.identity
     if (role !== 'participant') {
       return <AccessNotice title="参赛队伍专用"><Link className="button primary" to="/team">查看当前账号</Link></AccessNotice>
     }
@@ -27,14 +30,16 @@ export function ValidationGate() {
         </AccessNotice>
       )
     }
-    const access: ValidationAccess = { scope: `${id}:${team_id}`, csrf: csrf_token }
-    return <Outlet key={access.scope} context={access} />
+    const access: ValidationAccess = { scope: `${id}:${team_id}`, csrf: csrf_token, captain }
+    return <ValidationOutlet key={access.scope} access={access} />
   }
 
-  if (session.data.kind === 'anonymous') {
+  if (session.data.kind === 'anonymous' && allowsDemo) {
     if (demo.isPending) return <Loading>正在读取验证权限…</Loading>
-    if (demo.isSuccess) return <Outlet key="demo" context={{ scope: 'demo' } satisfies ValidationAccess} />
-    if (!(demo.error instanceof ApiError && demo.error.code === 'LOGIN_REQUIRED')) {
+    if (demo.isSuccess) {
+      return <ValidationOutlet key="demo" access={{ scope: 'demo' }} />
+    }
+    if (demo.isError && !(demo.error instanceof ApiError && demo.error.code === 'LOGIN_REQUIRED')) {
       return <Feedback error={demo.error} retry={() => void demo.refetch()} />
     }
   }
@@ -44,6 +49,13 @@ export function ValidationGate() {
       <Link className="button primary" to="/login" state={{ returnTo }}>前往登录</Link>
     </AccessNotice>
   )
+}
+
+export type ValidationContext = ValidationAccess & { workspace: { current: WorkspaceState | undefined } }
+
+function ValidationOutlet({ access }: { access: ValidationAccess }) {
+  const workspace = useRef<WorkspaceState | undefined>(undefined)
+  return <Outlet context={{ ...access, workspace } satisfies ValidationContext} />
 }
 
 function AccessNotice({ title, children }: { title: string; children: ReactNode }) {

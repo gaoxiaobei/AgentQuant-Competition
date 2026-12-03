@@ -55,6 +55,18 @@ uv run --locked python -m agentquant.accounts participant
 
 策略 ZIP 支持结构校验、下载和版本留存。配置并验收 Docker 沙箱后，可运行通过冒烟检查的策略 ZIP。真实行情由独立数据工作包交付并注册，正式部署和验收安排见[开发计划](赛道2开发计划.md#11-部署与上线验收)。
 
+本地联调 ZIP 时，先构建沙箱镜像，并在启动 API 的终端设置镜像 ID。Worker 使用任务中锁定的镜像，启动后与 API 指向同一个数据库。使用不同端口时，在启动前端的终端设置 `AGENTQUANT_API_URL` 指向该 API。
+
+```powershell
+docker build -f deploy/strategy.Dockerfile -t agentquant-strategy .
+$sandboxImage = docker image inspect agentquant-strategy --format '{{.Id}}'
+$env:AGENTQUANT_SANDBOX_SETTINGS = @{ image = $sandboxImage } | ConvertTo-Json -Compress
+```
+
+用赛方账号在「赛事配置」设定验证与正式时间。参赛队在「上传策略 ZIP」校验并保存版本，然后从验证工作台发起沙箱试运行和验证。验证结果支持回放和 Trace 导出。队长可选择已通过沙箱试运行的 ZIP 作为最终提交。赛方在验证截止后封榜，正式数据就绪后创建批次，再完成报告评审及榜单发布。
+
+私有评测快照可使用 [schema v3 人工账本](examples/corporate-actions-v3.json) 的公司行动格式。登记、除权、到账与新增股份可卖时点分别记录，日度账本同时记录现金、应收和持仓估值。[样例交易规则](examples/ledger-rules-v2.json)可随配置锁定费用和开盘成交量限制。注册数据的回放展示本次成交价格和持仓估值，内置人工行情样例还展示每日开盘和收盘价。
+
 ## 1. 赛题与参赛流程
 
 选手组织 Agent 在指定 A 股股票池中研究策略。平台提供匿名数值因子，选手用 10 年训练数据做研究，在随后 1 年的验证区间反复评测和改进。封榜前，每队指定一份最终策略。平台用封榜后一个月的真实 A 股行情统一运行已冻结的策略，在模拟资金账户上核算扣除交易成本后的收益，结合报告与创新性评分发布总成绩。[大赛设计第 2 节](第31届智能体大赛设计.md#2-track-2智能体解决真实问题)

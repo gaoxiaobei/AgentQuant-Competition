@@ -8,7 +8,7 @@ const browser = await chromium.launch({ executablePath: process.env.CHROME_BIN }
 try {
   const page = await browser.newPage({ viewport: { width: 1440, height: 960 } })
   await page.goto(target.href)
-  await page.getByText('新建提交', { exact: true }).click()
+  await page.getByRole('button', { name: '使用内置策略' }).click()
   await page.getByLabel('提交名称').fill('因子排序 · 联排')
   await page.getByRole('button', { name: '保存提交' }).click()
   await page.locator('#start-validation:not([aria-disabled=true])').click()

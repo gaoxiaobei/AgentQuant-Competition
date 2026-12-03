@@ -1,6 +1,6 @@
 # AgentQuant 比赛前端
 
-React、TypeScript、Vite 和 React Router 驱动比赛工作台。Tailwind CSS 通过 PostCSS 编译，图标使用 Lucide，TanStack Query 管理远程状态，成功的验证结果按需加载 ECharts。
+React、TypeScript、Vite 和 React Router 驱动比赛工作台。Tailwind CSS 通过 PostCSS 编译，数据集与内置策略选择器使用 Radix Select，图标使用 Lucide，TanStack Query 管理远程状态，成功的验证结果按需加载 ECharts。
 
 ## 本地运行
 

@@ -1,13 +1,14 @@
 import { useLanguage } from '../i18n'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { ArrowUpRight, ChevronDown, Database, FileCode, FolderOpen, Play, Plus, SlidersHorizontal, Upload } from 'lucide-react'
+import { ArrowUpRight, Check, Database, FileCode, FolderOpen, Play, Plus, SlidersHorizontal, Upload } from 'lucide-react'
 import { useLayoutEffect, useRef, useState } from 'react'
 import { Link, useLocation, useNavigate, useNavigationType, useOutletContext } from 'react-router-dom'
 import { api, ApiError } from '../api'
 import type { Submission } from '../api'
 import { formatTime } from '../format'
+import { CatalogSelect } from '../catalog-select'
 import { SmokeTest } from './smoke'
-import { datasetQuery, catalogQuery, runQuery, submissionsQuery } from '../queries'
+import { datasetQuery, catalogQuery, isPending, runQuery, submissionsQuery } from '../queries'
 import { readLocal, validationStorageKey, writeLocal } from '../storage'
 import { Feedback, Loading } from '../ui'
 import { CompetitionStatus, useCompetition } from './competition-status'
@@ -39,6 +40,8 @@ export function Workspace() {
   const [selected, choose] = useState(restored?.selected ?? (incoming?.scope === scope ? incoming.selected : undefined))
   const [datasetChoice, setDataset] = useState(restored?.dataset ?? '')
   const [page, setPage] = useState(restored?.page ?? 0)
+  const [editing, setEditing] = useState(false)
+  const baselineButton = useRef<HTMLButtonElement>(null)
   const [name, setName] = useState('')
   const [baselineChoice, setBaseline] = useState('')
   const teamDatasets = useQuery(datasetQuery(scope))
@@ -46,9 +49,12 @@ export function Workspace() {
   const dataset = datasets?.find(item => item.id === datasetChoice)?.id ?? datasets?.[0]?.id ?? ''
   const baseline = catalog.data?.baselines.find(item => item.id === baselineChoice)?.id
     ?? catalog.data?.baselines.find(item => item.id === 'factor-rank')?.id ?? catalog.data?.baselines[0]?.id ?? ''
-  const submissions = useQuery(submissionsQuery(scope, page * pageSize, pageSize))
+  const submissions = useQuery(submissionsQuery(scope, page * pageSize, pageSize + 1))
+  const hasNextPage = (submissions.data?.length ?? 0) > pageSize
   const [recentId, setRecentId] = useState(() => readLocal(validationStorageKey(scope, 'last-run')))
-  const recent = useQuery({ ...runQuery(scope, recentId ?? ''), enabled: !!recentId })
+  const recent = useQuery({ ...runQuery(scope, recentId ?? ''), enabled: !!recentId,
+    refetchInterval: ({ state }) => !state.error && isPending(state.data) ? 2000 : false,
+  })
   const restore = useRef(restored)
   const live = useRef(false)
   const starting = useRef(false)
@@ -82,7 +88,9 @@ export function Workspace() {
       if (!live.current) return
       choose(submission)
       setName('')
-      document.querySelector<HTMLDetailsElement>('.save-submission')?.removeAttribute('open')
+      setEditing(false)
+      baselineButton.current?.focus()
+      start.reset()
       setPage(0)
     },
     onError: refreshStage,
@@ -128,10 +136,9 @@ export function Workspace() {
     <>
       <header className="page-heading workspace-heading">
         <h1>{t("策略验证")}</h1>
-        <p>{t("策略版本与验证任务")}</p>
-        {csrf && <Link to="/submissions/upload" className="button heading-action"><Upload size={15} />{t("上传策略 ZIP")}</Link>}
+        {scope === 'demo' && <CompetitionStatus competition={competition} demo />}
       </header>
-      <CompetitionStatus competition={competition} demo={scope === 'demo'} />
+      {scope !== 'demo' && <CompetitionStatus competition={competition} />}
       <div className="verification-grid">
         <section className="panel current-validation">
           <div className="panel-heading"><SlidersHorizontal size={18} aria-hidden="true" /><h2>{t("本次验证")}</h2></div>
@@ -143,16 +150,13 @@ export function Workspace() {
             </div>
           </div>
           {archive && csrf && <SmokeTest key={selected.id} id={selected.id} scope={scope} csrf={csrf} open={competition.open} />}
-          {catalog.isPending && <Loading>{t("正在读取数据目录…")}</Loading>}
-          {catalog.isError && <Feedback error={catalog.error} retry={() => void catalog.refetch()} />}
+          {(scope === 'demo' ? catalog : teamDatasets).isPending && <Loading>{t("正在读取数据目录…")}</Loading>}
+          {scope === 'demo' && catalog.isError && <Feedback error={catalog.error} retry={() => void catalog.refetch()} />}
           {teamDatasets.error && <Feedback error={teamDatasets.error} retry={() => void teamDatasets.refetch()} />}
           <label className="dataset-label" htmlFor="dataset"><Database size={15} aria-hidden="true" />{t("验证数据")}</label>
-          <select id="dataset" value={dataset} disabled={!dataset || start.isPending}
-            onChange={event => { setDataset(event.target.value); start.reset() }}>
-            {!dataset && <option value="">{t("暂无可用数据集")}</option>}
-            {datasets?.map(item => <option key={item.id} value={item.id}>{t(item.name)}</option>)}
-          </select>
-          {dataset && <p className="version"><code>{dataset}</code></p>}
+          <CatalogSelect id="dataset" label={t("验证数据")} entries={datasets} value={dataset}
+            placeholder={t("暂无可用数据集")} disabled={start.isPending} showId
+            onChange={value => { setDataset(value); start.reset() }} />
           {quota ? <p className="feedback" role="alert">{t("本队今日验证额度已用完（北京时间）。")}</p>
             : start.error && <Feedback error={start.error} />}
           {uncertain && <p className="muted">{t("结果待核实。重试将复用原请求。")}</p>}
@@ -170,82 +174,92 @@ export function Workspace() {
         </section>
 
         <section className="panel history-panel">
-          <div className="history-head"><h2 id="history-title">{t("提交历史")}</h2>
-          <details className="save-submission">
-            <summary className="button secondary"><Plus size={17} aria-hidden="true" />{t("新建提交")} <ChevronDown className="disclosure-arrow" size={15} aria-hidden="true" /></summary>
-            <form className="submission-form" onSubmit={event => {
-              event.preventDefault()
-              if (competition.open && name.trim() && baseline && !save.isPending) save.mutate()
-            }}>
-              <label htmlFor="submission-name">{t("提交名称")}</label>
-              <input id="submission-name" required maxLength={80} value={name}
-                onChange={event => setName(event.target.value)} disabled={save.isPending} />
-              <label htmlFor="baseline">{t("内置策略")}</label>
-              <select id="baseline" value={baseline} onChange={event => setBaseline(event.target.value)} disabled={!baseline || save.isPending}>
-                {!baseline && <option value="">{t("暂无可选策略")}</option>}
-                {catalog.data?.baselines.map(item => <option key={item.id} value={item.id}>{t(item.name)}</option>)}
-              </select>
-              {save.isError && <><Feedback error={save.error} /><button type="button" className="button secondary" onClick={() => void submissions.refetch()}>{t("核对提交历史")}</button></>}
-              <button className="button secondary" disabled={!competition.open || !baseline || !name.trim() || save.isPending}>
-                {save.isPending ? t("正在保存…") : t("保存提交")}
+          <div className="history-head">
+            <h2 id="history-title">{t("提交历史")}</h2>
+            <div className="submission-actions">
+              <Link className="button upload-action" to={csrf ? '/submissions/upload' : '/login'}
+                state={csrf ? undefined : { returnTo: '/submissions/upload' }}>
+                <Upload size={16} aria-hidden="true" />{csrf ? t("上传策略 ZIP") : t("登录上传 ZIP")}
+              </Link>
+              <button type="button" ref={baselineButton} className="button secondary" aria-expanded={editing}
+                aria-controls="baseline-form" disabled={!competition.open || save.isPending}
+                onClick={() => { setEditing(!editing); save.reset() }}>
+                <Plus size={16} aria-hidden="true" />{t("使用内置策略")}
               </button>
-            </form>
-          </details></div>
+            </div>
+          </div>
+          {editing && <form id="baseline-form" className="submission-form baseline-form" onSubmit={event => {
+            event.preventDefault()
+            if (competition.open && name.trim() && baseline && !save.isPending) save.mutate()
+          }}>
+            <label htmlFor="baseline">{t("内置策略")}</label>
+            <CatalogSelect id="baseline" label={t("内置策略")} entries={catalog.data?.baselines} value={baseline}
+              placeholder={t("暂无可选策略")} disabled={save.isPending} onChange={setBaseline} />
+            {scope !== 'demo' && catalog.error && <Feedback error={catalog.error} retry={() => void catalog.refetch()} />}
+            <label htmlFor="submission-name">{t("提交名称")}</label>
+            <input id="submission-name" required maxLength={80} value={name}
+              onChange={event => setName(event.target.value)} disabled={save.isPending} />
+            {save.isError && <><Feedback error={save.error} /><button type="button" className="button secondary" onClick={() => void submissions.refetch()}>{t("核对提交历史")}</button></>}
+            <button className="button secondary" disabled={!competition.open || !baseline || !name.trim() || save.isPending}>
+              {save.isPending ? t("正在保存…") : t("保存提交")}
+            </button>
+          </form>}
           {save.isSuccess && <p className="success-message" role="status">{t("已保存 ·")} {versionLabel(save.data)}</p>}
           {submissions.isPending && <Loading>{t("正在读取提交记录…")}</Loading>}
           {submissions.isError && <Feedback error={submissions.error} retry={() => void submissions.refetch()} />}
           {submissions.data?.length === 0 && <div className="empty history-empty">
             <FolderOpen size={24} aria-hidden="true" />
             <strong>{page ? t("没有更多提交") : t("暂无提交")}</strong>
-            {!page && competition.open && <p>{t("新建一个提交，开始第一次回测。")}</p>}
           </div>}
           {!!submissions.data?.length && (
-            <div className="table-scroll" tabIndex={0} role="region" aria-label={t("提交历史")}>
-              <table>
-                <thead><tr><th scope="col">{t("策略版本")}</th><th scope="col" className="source-col">{t("来源")}</th><th scope="col">{t("提交时间")}</th><th scope="col">{t("选择")}</th></tr></thead>
-                <tbody>{submissions.data.map(item => {
-                  const recent = readLocal(validationStorageKey(scope, `recent.${item.id}`))
-                  const active = selected?.id === item.id
-                  const control = `recent-${item.id}`
-                  return (
-                    <tr key={item.id} className={active ? 'selected-row' : undefined}>
-                      <th scope="row" className="submission-name"><span className="submission-entry"><FileCode size={17} aria-hidden="true" />{item.name}<code className="version-chip">{versionLabel(item)}</code></span></th>
-                      <td className="source-col"><code>{item.source.kind === 'archive' ? 'ZIP' : item.source.baseline_id}</code></td>
-                      <td><time dateTime={item.created_at}>{formatTime(item.created_at)}</time></td>
-                      <td><div className="row-actions">
-                        <label className="radio-hit"><input type="radio" name="submission" checked={active}
-                          aria-label={t("选择 {0} {1}", item.name, versionLabel(item))} disabled={start.isPending}
-                          onChange={() => { start.reset(); choose(item) }} /></label>
-                        {recent && <Link id={control} className="text-link recent-link" to={`/runs/${recent}`}
-                          state={{ workspace: workspace(control), submission: item }}
-                          onClick={event => {
-                            if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
-                            event.preventDefault()
-                            const context = workspace(control)
-                            previousWorkspace.current = context
-                            navigate(`/runs/${recent}`, { state: { workspace: context, submission: item } })
-                          }}>{t("最近任务")}</Link>}
-                      </div></td>
-                    </tr>
-                  )
-                })}</tbody>
-              </table>
-            </div>
+            <ul className="submission-list" aria-labelledby="history-title">
+              {submissions.data.slice(0, pageSize).map(item => {
+                const source = item.source
+                const baselineName = source.kind === 'baseline' && catalog.data?.baselines.find(b => b.id === source.baseline_id)?.name
+                const task = readLocal(validationStorageKey(scope, `recent.${item.id}`))
+                const control = `recent-${item.id}`
+                const active = selected?.id === item.id
+                return <li key={item.id} className="submission-row" data-selected={active}>
+                  <label className="submission-choice">
+                    <input className="sr-only" type="radio" name="submission" checked={active} disabled={start.isPending}
+                      aria-label={t("选择 {0} {1}", item.name, versionLabel(item))}
+                      onChange={() => { start.reset(); choose(item) }} />
+                    <span className="choice-mark" aria-hidden="true">{active && <Check size={13} strokeWidth={3} />}</span>
+                    <span className="submission-info">
+                      <span className="submission-title"><strong>{item.name}</strong><code title={versionLabel(item)}>{item.version == null ? item.id.slice(0, 8) : versionLabel(item)}</code></span>
+                      <span className="submission-meta">
+                        <span>{source.kind === 'archive' ? t("自定义 ZIP") : t("内置 · {0}", baselineName ? t(baselineName) : source.baseline_id)}</span>
+                        <time dateTime={item.created_at}>{formatTime(item.created_at)}</time>
+                      </span>
+                    </span>
+                  </label>
+                  {task && <Link id={control} className="recent-link text-link" to={`/runs/${task}`}
+                    state={{ workspace: workspace(control), submission: item }}
+                    onClick={() => { previousWorkspace.current = workspace(control) }}>
+                    {t("最近任务")} <ArrowUpRight size={14} aria-hidden="true" />
+                  </Link>}
+                </li>
+              })}
+            </ul>
           )}
-          {(page > 0 || (submissions.data?.length ?? 0) === pageSize) && (
+          {(page > 0 || hasNextPage) && (
             <nav className="pagination" aria-label={t("提交分页")}>
               <button className="button secondary" disabled={!page} onClick={() => setPage(page - 1)}>{t("上一页")}</button>
               <span>{t("第")} {page + 1} {t("页")}</span>
-              <button className="button secondary" disabled={submissions.data?.length !== pageSize}
+              <button className="button secondary" disabled={!hasNextPage}
                 onClick={() => setPage(page + 1)}>{t("下一页")}</button>
             </nav>
           )}
         </section>
         {recentId && <section className="panel recent-panel"><div className="panel-heading"><h2>{t("本机最近验证")}</h2></div>
+          {recent.isPending && <Loading>{t("正在读取验证任务…")}</Loading>}
           {recent.error && <Feedback error={recent.error} retry={() => void recent.refetch()} />}
-          {recent.data && <div className="grid gap-2"><strong>{recent.data.dataset_id}</strong><code>{recentId}</code>
+          {recent.data && <div className="recent-summary">
+            <strong>{t(datasets?.find(d => d.id === recent.data.dataset_id)?.name ?? recent.data.dataset_id)}</strong>
+            <span className={`badge status-${recent.data.status.toLowerCase()}`}>{t(({ QUEUED: '排队中', RUNNING: '运行中', SUCCEEDED: '已完成', FAILED: '评测失败' })[recent.data.status])}</span>
+            <time dateTime={recent.data.created_at}>{formatTime(recent.data.created_at)}</time>
             <Link id="last-run" className="text-link" to={`/runs/${recentId}`} state={{ workspace: workspace('last-run') }}
-              onClick={() => { previousWorkspace.current = workspace('last-run') }}>{t("查看结果")} <ArrowUpRight size={14} /></Link></div>}
+              onClick={() => { previousWorkspace.current = workspace('last-run') }}>{t("查看任务")} <ArrowUpRight size={14} /></Link></div>}
         </section>}
       </div>
     </>

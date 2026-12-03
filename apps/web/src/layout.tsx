@@ -66,7 +66,9 @@ export function Layout() {
       <header className="topbar">
         <div className="crumb">{publicPages.some(([to]) => to === pathname) ? t("赛事") : group}<ChevronRight size={13} /><strong>{name}</strong></div>
         <div className="mobile-brand"><Brand /></div>
-        <div className="topbar-tools"><Preferences /><Link className="user-link" to={account[0]}><span className="avatar">{user ? user.username.slice(0, 2).toUpperCase() : <LogIn size={16} />}</span>{user?.username ?? t("登录")}</Link></div>
+        <div className="topbar-tools"><Preferences /><Link className={user ? 'user-link' : 'login-link'} to={account[0]}>
+          {user ? <><span className="avatar">{user.username.slice(0, 2).toUpperCase()}</span>{user.username}</> : <><LogIn size={16} aria-hidden="true" />{t("登录")}</>}
+        </Link></div>
       </header>
       <main tabIndex={-1} ref={main} id="main-content"><Suspense fallback={<Loading>{t("正在打开页面…")}</Loading>}><Outlet /></Suspense></main>
     </div>

@@ -55,7 +55,11 @@ export default function EquityChart({ points }: { points: Result['equity'] }) {
         data: points.map((point) => Number(point.equity)),
         lineStyle: { color: line, width: 2 },
         itemStyle: { color: line },
-        areaStyle: { color: line, opacity: 0.07 },
+        areaStyle: {
+          opacity: 0.16,
+          color: { type: 'linear', x: 0, y: 0, x2: 0, y2: 1,
+            colorStops: [{ offset: 0, color: line }, { offset: 1, color: 'transparent' }] },
+        },
         symbolSize: 8,
         showSymbol: points.length <= 30,
       }],

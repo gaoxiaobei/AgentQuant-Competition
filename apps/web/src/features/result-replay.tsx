@@ -1,4 +1,5 @@
 import { useMutation, useQuery } from '@tanstack/react-query'
+import { Download } from 'lucide-react'
 import { lazy, Suspense } from 'react'
 import { api } from '../api'
 import type { Result } from '../api'
@@ -46,7 +47,8 @@ export function ResultReplay({ scope, runId, officialResult }: {
     {(replay.isPending || (!official && validation.isPending)) && <Loading>正在读取回放…</Loading>}
     {replay.data && result && <Suspense fallback={<Loading>正在加载交易回放…</Loading>}>
       <TradeReplay market={replay.data} result={result} actions={
-        <button className="replay-export" disabled={download.isPending} onClick={() => download.mutate()}>
+        <button className="button secondary" disabled={download.isPending} onClick={() => download.mutate()}>
+          <Download size={15} aria-hidden="true" />
           {download.isPending ? '正在导出…' : '导出 Trace'}
         </button>
       } />

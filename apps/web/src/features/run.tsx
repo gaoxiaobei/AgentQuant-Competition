@@ -101,28 +101,27 @@ function ResultDetails({ scope, runId }: { scope: string; runId: string }) {
   return (
     <>
       <section className="result-metrics panel" aria-labelledby="metrics-title">
-        <h2 id="metrics-title">全周期指标</h2>
+        <h2 id="metrics-title">策略表现</h2>
         {metrics.isPending && <Loading>正在读取指标…</Loading>}
         {metrics.isError && <Feedback error={metrics.error} retry={() => void metrics.refetch()} />}
         {metrics.data && (
           <dl className="metrics">
-            <div><dt>净收益率</dt><dd className={Number(metrics.data.net_return) > 0 ? 'metric-positive' : Number(metrics.data.net_return) < 0 ? 'metric-negative' : undefined}>
+            <div className="primary-metric"><dt>净收益率</dt><dd className={Number(metrics.data.net_return) > 0 ? 'metric-positive' : Number(metrics.data.net_return) < 0 ? 'metric-negative' : undefined}>
               {Number(metrics.data.net_return) > 0 && '+'}{formatPercent(metrics.data.net_return)}
             </dd></div>
-            <div><dt aria-describedby="drawdown-note">最大回撤</dt><dd>{formatPercent(metrics.data.max_drawdown)}</dd></div>
+            <div><dt>最大回撤</dt><dd>{formatPercent(metrics.data.max_drawdown)}</dd></div>
             <div><dt>期末净值</dt><dd>{formatMoney(metrics.data.final_equity)}</dd></div>
             <div><dt>总费用</dt><dd>{formatMoney(metrics.data.total_fees)}</dd></div>
           </dl>
         )}
-        <p id="drawdown-note" className="muted">最大回撤以正值表示损失幅度。</p>
       </section>
+      <ResultReplay scope={scope} runId={runId} />
       <section className="panel chart-panel" aria-labelledby="equity-title">
         <div className="panel-heading"><TrendingUp size={18} aria-hidden="true" /><h2 id="equity-title">净值曲线</h2></div>
         {equity.isPending && <Loading>正在读取净值…</Loading>}
         {equity.isError && <Feedback error={equity.error} retry={() => void equity.refetch()} />}
         {equity.data && (equity.data.length ? <EquityRange points={equity.data} /> : <p className="empty">本次验证暂无净值记录。</p>)}
       </section>
-      <ResultReplay scope={scope} runId={runId} />
       <section className="panel trade-panel" aria-labelledby="trades-title">
         <div className="panel-heading">
           <h2 id="trades-title">成交明细</h2>{total !== undefined && <p>共 {formatInteger(total)} 笔</p>}

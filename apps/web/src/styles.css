@@ -296,13 +296,21 @@ tbody tr:last-child > * { border-bottom: 0; }
 .metadata, .metrics { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
 .metadata dd { margin-top: 4px; font-size: .87rem; overflow-wrap: anywhere; }
 .metadata dd code { color: var(--muted); }
-.result-metrics { border-radius: 8px 8px 0 0; }
-.metrics { margin: 13px 0 9px; }
-.metrics > div { border-inline-start: 1px solid var(--border); padding: 2px 12px; }
-.metrics dd { margin-top: 4px; font-size: 1.55rem; font-weight: 710; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.result-metrics, .chart-panel, .trade-panel { border: 1px solid var(--border); border-radius: 14px; }
+.result-metrics { box-shadow: var(--lift); }
+.metrics { margin-top: 14px; grid-template-columns: minmax(0, 1.45fr) repeat(3, minmax(0, 1fr)); align-items: stretch; }
+.metrics > div { min-width: 0; border-inline-start: 1px solid var(--border); padding: 10px 12px; align-content: center; }
+.metrics > .primary-metric {
+  padding: 13px 16px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  background: linear-gradient(110deg, color-mix(in srgb, var(--aq-color-chart-equity) 12%, var(--surface)), var(--surface));
+}
+.metrics dd { margin-top: 4px; font-size: clamp(1.15rem, 1.85vw, 1.65rem); font-weight: 710; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.primary-metric dd { font-size: clamp(1.8rem, 3.4vw, 3.1rem); line-height: 1.12; }
 .metric-positive { color: var(--aq-color-value-positive); }
 .metric-negative { color: var(--aq-color-value-negative); }
-.chart-panel { border-radius: 0 0 8px 8px; }
+.chart-panel .panel-heading svg { color: var(--aq-color-chart-equity); }
 .chart-controls { display: flex; flex-wrap: wrap; align-items: end; gap: 9px; margin-block: 12px; }
 .chart-controls label { min-width: 0; }
 .chart-controls input { display: block; margin-top: 4px; }
@@ -355,7 +363,6 @@ dialog .row-actions { justify-content: end; margin-top: 16px; }
   .history-panel td:last-child { grid-column: 1 / -1; }
   .history-panel .selected-row { box-shadow: inset 3px 0 var(--accent); }
   .history-panel .selected-row > :first-child { box-shadow: none; }
-  .metrics dd { font-size: 1.24rem; }
   .equity-chart { height: 232px; }
 }
 @media (prefers-reduced-motion: reduce) {

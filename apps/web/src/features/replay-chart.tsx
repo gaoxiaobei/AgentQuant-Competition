@@ -1,4 +1,5 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import type { RefObject } from "react";
 import * as echarts from "echarts/core";
 import {
   LineChart,
@@ -24,6 +25,37 @@ echarts.use([
   MarkLineComponent,
   CanvasRenderer,
 ]);
+
+function readReplayPalette(element: HTMLElement) {
+  const style = getComputedStyle(element);
+  const color = (token: string) => style.getPropertyValue(token).trim();
+  return {
+    axis: color("--aq-color-chart-axis"),
+    grid: color("--aq-color-chart-grid"),
+    surface: color("--aq-color-surface"),
+    text: color("--aq-color-text"),
+    price: color("--replay-price"),
+    profit: color("--replay-profit-line"),
+    buy: color("--replay-buy"),
+    sell: color("--replay-sell"),
+    cursor: color("--replay-cursor"),
+  };
+}
+
+export function useReplayPalette(ref: RefObject<HTMLDivElement | null>) {
+  const [palette, setPalette] = useState<ReturnType<typeof readReplayPalette>>();
+  useLayoutEffect(() => {
+    const element = ref.current;
+    if (!element) return;
+    const updatePalette = () => setPalette(readReplayPalette(element));
+    const observer = new MutationObserver(updatePalette);
+    observer.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
+    updatePalette();
+
+    return () => observer.disconnect();
+  }, [ref]);
+  return palette;
+}
 
 export function Chart({
   option,

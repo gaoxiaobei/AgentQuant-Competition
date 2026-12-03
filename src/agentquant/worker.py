@@ -1,26 +1,78 @@
-"""Local worker for platform-owned baselines."""
+"""Persisted evaluation worker for trusted baselines and isolated strategies."""
 
 import argparse
 import logging
+from datetime import date
+from threading import Event, Thread
 from time import sleep
+from uuid import uuid4
 
 from . import demo
 from .contracts import RunError
+from .evaluator import MarketDataError, StrategyDecisionError, evaluate
 from .jobs import JobStore, local_database
+from .sandbox import StrategyProcessError, StrategyTimeout, open_strategy
 
 logger = logging.getLogger(__name__)
+
+
+class LeaseLost(Exception):
+    pass
 
 
 def run_once(jobs: JobStore) -> bool:
     claim = jobs.claim()
     if claim is None:
         return False
+    stop = Event()
+    lost_lease = Event()
+
+    def renew() -> None:
+        while not stop.wait(30):
+            try:
+                if jobs.heartbeat(claim):
+                    continue
+            except Exception:
+                logger.exception("Heartbeat failed for run %s", claim.spec.run_id)
+            lost_lease.set()
+            return
+
+    def progress(day: date) -> None:
+        if lost_lease.is_set() or not jobs.heartbeat(claim, completed_through=day):
+            raise LeaseLost
+
+    heartbeat = Thread(target=renew, daemon=True)
+    heartbeat.start()
+    retry = False
     try:
-        outcome = demo.run(claim.spec)
+        spec = claim.spec
+        if spec.archive is None:
+            outcome = demo.run(spec, on_progress=progress)
+        else:
+            dataset = demo.load_dataset(spec.dataset_id, spec.dataset_sha256)
+            with open_strategy(jobs.archive_bytes(spec), spec.archive) as strategy:
+                outcome = evaluate(dataset, strategy, demo.rules_for(spec), spec.seed, on_progress=progress)
+    except LeaseLost:
+        logger.warning("Run %s lost its lease", claim.spec.run_id)
+        return True
+    except StrategyTimeout:
+        outcome = RunError(code="STRATEGY_TIMEOUT", message="策略执行超时")
+    except StrategyProcessError:
+        outcome = RunError(code="STRATEGY_CRASHED", message="策略进程异常退出")
+    except MarketDataError:
+        logger.exception("Data validation failed for run %s", claim.spec.run_id)
+        outcome = RunError(code="DATA_FAILED", message="评测数据未通过校验")
+    except StrategyDecisionError:
+        logger.exception("Invalid strategy decision for run %s", claim.spec.run_id)
+        outcome = RunError(code="STRATEGY_OUTPUT_INVALID", message="策略输出不符合规则")
     except Exception:
         logger.exception("Evaluation failed for run %s", claim.spec.run_id)
-        outcome = RunError(code="EVALUATION_FAILED", message="示例评测失败，请查看 Worker 日志")
-    if jobs.finish(claim, outcome):
+        outcome = RunError(code="PLATFORM_FAILED", message="评测平台执行失败")
+        retry = True
+    finally:
+        stop.set()
+        heartbeat.join()
+    if jobs.finish(claim, outcome, retry=retry):
         logger.info("Finished run %s", claim.spec.run_id)
     else:
         logger.warning("Run %s lost its lease", claim.spec.run_id)
@@ -36,13 +88,30 @@ def main() -> None:
     if args.once:
         run_once(jobs)
         return
-    logger.info("Listening for local evaluation jobs")
+    worker_id = uuid4()
+    stop = Event()
+
+    def report_liveness() -> None:
+        while not stop.is_set():
+            try:
+                jobs.worker_heartbeat(worker_id)
+            except Exception:
+                logger.exception("Worker %s heartbeat could not be stored", worker_id)
+            stop.wait(10)
+
+    heartbeat = Thread(target=report_liveness, daemon=True)
+    heartbeat.start()
+    logger.info("Listening for evaluation jobs as %s", worker_id)
     try:
         while True:
             if not run_once(jobs):
                 sleep(0.5)
     except KeyboardInterrupt:
         logger.info("Worker stopped")
+    finally:
+        stop.set()
+        heartbeat.join()
+        jobs.worker_stopped(worker_id)
 
 
 if __name__ == "__main__":

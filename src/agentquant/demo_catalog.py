@@ -10,6 +10,7 @@ CATALOG = Catalog(
     baselines=(
         CatalogEntry(id="cash", name="维持空仓"),
         CatalogEntry(id="factor-rank", name="因子排序 · 单股半仓"),
+        CatalogEntry(id="buy-and-hold", name="买入持有 · 单股半仓"),
     ),
 )
 

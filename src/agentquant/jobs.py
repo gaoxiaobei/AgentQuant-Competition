@@ -1,16 +1,20 @@
 """SQLite persistence for submissions and the shared API/Worker queue."""
 
+import io
 import os
 import sqlite3
+import zipfile
 from collections.abc import Callable
 from contextlib import closing, contextmanager
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from pathlib import Path
 from time import time
 from uuid import UUID, uuid4
 
-from .contracts import ArchiveSource, CreateRun, CreateSubmission, EvaluationResult, Run, RunError, RunSpec, Submission
+from .contracts import ArchiveSource, CreateRun, CreateSubmission, EvaluationResult, Run, RunAttempt, RunError, RunSpec, Submission
+from .strategy_package import ArchiveRuntime, SandboxSettings, read_manifest
+from .trading_rules import Rules
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS submissions (
@@ -34,6 +38,21 @@ CREATE TABLE IF NOT EXISTS runs (
     error TEXT,
     UNIQUE (team_id, idempotency_key)
 );
+"""
+
+
+ATTEMPT_SCHEMA = """
+CREATE TABLE IF NOT EXISTS run_attempts (
+    run_id TEXT NOT NULL REFERENCES runs(id),
+    number INTEGER NOT NULL,
+    status TEXT NOT NULL,
+    started_at REAL NOT NULL,
+    heartbeat_at REAL NOT NULL,
+    finished_at REAL,
+    completed_through TEXT,
+    error TEXT,
+    PRIMARY KEY (run_id, number)
+)
 """
 
 
@@ -64,6 +83,8 @@ class JobStore:
             for statement in SCHEMA.strip().rstrip(";").split(";"):
                 db.execute(statement)
             self.migrate_demo(db)
+            db.execute(ATTEMPT_SCHEMA)
+            db.execute("CREATE TABLE IF NOT EXISTS worker_processes (id TEXT PRIMARY KEY, heartbeat_at REAL NOT NULL)")
             db.execute("CREATE INDEX IF NOT EXISTS submissions_team ON submissions(team_id)")
             db.execute("CREATE INDEX IF NOT EXISTS runs_queue ON runs(status, created_at)")
 
@@ -131,16 +152,29 @@ class JobStore:
             ).fetchall()
         return [Submission.model_validate_json(row["record"]) for row in rows]
 
+    def get_submission(self, submission_id: UUID, team_id: str) -> Submission | None:
+        with self.connect() as db:
+            row = db.execute(
+                "SELECT record FROM submissions WHERE id = ? AND team_id = ?",
+                (str(submission_id), team_id),
+            ).fetchone()
+        return Submission.model_validate_json(row["record"]) if row else None
+
     def create_run(
         self, data: CreateRun, key: str, rules_version: str, team_id: str = "", *,
         authorize: Callable[[sqlite3.Connection, datetime], None] | None = None,
+        sandbox: SandboxSettings | None = None, smoke: bool = False,
+        dataset_sha256: str | None = None,
+        resolve_policy: Callable[[sqlite3.Connection], tuple[Rules | None, int]] | None = None,
     ) -> Run | None:
         with self.transaction() as db:
             previous = db.execute(
                 "SELECT * FROM runs WHERE team_id = ? AND idempotency_key = ?", (team_id, key),
             ).fetchone()
             if previous:
-                if CreateRun.model_validate_json(previous["request"]) != data:
+                expected_kind = "smoke" if smoke else "validation"
+                if (CreateRun.model_validate_json(previous["request"]) != data
+                        or read_run(previous).kind != expected_kind):
                     raise IdempotencyConflict
                 return read_run(previous)
             row = db.execute(
@@ -150,27 +184,83 @@ class JobStore:
             if row is None:
                 return None
             submission = Submission.model_validate_json(row["record"])
+            rules, max_attempts = resolve_policy(db) if resolve_policy is not None else (None, 2)
+            archive = None
+            baseline = None
             if isinstance(submission.source, ArchiveSource):
+                if sandbox is None or submission.artifact_sha256 is None:
+                    raise ArchiveExecutionUnavailable
+                archive = ArchiveRuntime(
+                    upload_id=str(submission.source.upload_id), artifact_sha256=submission.artifact_sha256,
+                    sandbox=sandbox,
+                )
+                if smoke:
+                    upload = db.execute(
+                        "SELECT content FROM uploads WHERE id = ? AND team_id = ? AND completed_at IS NOT NULL",
+                        (archive.upload_id, team_id),
+                    ).fetchone()
+                    try:
+                        if upload is None:
+                            raise ValueError("missing upload")
+                        with zipfile.ZipFile(io.BytesIO(upload["content"])) as package:
+                            read_manifest(package)
+                    except (ValueError, KeyError, zipfile.BadZipFile):
+                        raise ArchiveExecutionUnavailable from None
+                elif not passed_smoke(db, submission.id, team_id, archive, rules):
+                    raise ArchiveExecutionUnavailable
+            elif smoke:
                 raise ArchiveExecutionUnavailable
+            else:
+                baseline = submission.source.baseline_id
             now = self.clock()
             if authorize is not None:
                 authorize(db, now)
             spec = RunSpec(
                 run_id=uuid4(), submission_id=submission.id, dataset_id=data.dataset_id,
-                baseline_id=submission.source.baseline_id, rules_version=rules_version,
+                baseline_id=baseline, rules_version=rules.version if rules else rules_version,
+                archive=archive, kind="smoke" if smoke else "validation",
+                dataset_sha256=dataset_sha256, trading_rules=rules, max_attempts=max_attempts,
             )
             return enqueue(db, spec, team_id, key, now)
 
-    def get_run(self, run_id: UUID, team_id: str = "") -> tuple[Run, EvaluationResult | None] | None:
+    def get_run(
+        self, run_id: UUID, team_id: str = "", *, kind: str = "validation",
+    ) -> tuple[Run, EvaluationResult | None] | None:
         with self.connect() as db:
             row = db.execute("SELECT * FROM runs WHERE id = ? AND team_id = ?", (str(run_id), team_id)).fetchone()
         if row is None:
             return None
         run = read_run(row)
-        if run.kind != "validation":
+        if run.kind != kind:
             return None
         result = EvaluationResult.model_validate_json(row["result"]) if row["result"] else None
         return run, result
+
+    def worker_heartbeat(self, worker_id: UUID) -> None:
+        with self.connect() as db:
+            db.execute(
+                """INSERT INTO worker_processes VALUES (?, ?)
+                   ON CONFLICT (id) DO UPDATE SET heartbeat_at = excluded.heartbeat_at""",
+                (str(worker_id), time()),
+            )
+
+    def worker_stopped(self, worker_id: UUID) -> None:
+        with self.connect() as db:
+            db.execute("UPDATE worker_processes SET heartbeat_at = 0 WHERE id = ?", (str(worker_id),))
+
+    def archive_bytes(self, spec: RunSpec) -> bytes:
+        archive = spec.archive
+        if archive is None:
+            raise ArchiveUnavailable
+        with self.connect() as db:
+            row = db.execute(
+                """SELECT u.content FROM uploads u JOIN runs r ON r.team_id = u.team_id
+                   WHERE r.id = ? AND u.id = ? AND u.expected_sha256 = ? AND u.completed_at IS NOT NULL""",
+                (str(spec.run_id), archive.upload_id, archive.artifact_sha256),
+            ).fetchone()
+        if row is None or row["content"] is None:
+            raise ArchiveUnavailable
+        return row["content"]
 
     def claim(self, lease_seconds: float = 120) -> Claim | None:
         token = str(uuid4())
@@ -178,33 +268,111 @@ class JobStore:
         with self.transaction() as db:
             now = time()
             db.execute(
+                """UPDATE run_attempts SET status = 'EXPIRED', finished_at = ?
+                   WHERE status = 'RUNNING' AND run_id IN (
+                       SELECT id FROM runs WHERE status = 'RUNNING' AND lease_until <= ?
+                   )""", (now, now),
+            )
+            db.execute(
                 """UPDATE runs SET status = 'FAILED', error = ?, lease_token = NULL, lease_until = NULL
-                   WHERE status = 'RUNNING' AND lease_until <= ? AND attempts >= 2""",
+                   WHERE status = 'RUNNING' AND lease_until <= ? AND attempts >= COALESCE(json_extract(spec, '$.max_attempts'), 2)""",
                 (expired.model_dump_json(), now),
             )
             row = db.execute(
                 """UPDATE runs SET status = 'RUNNING', lease_token = ?, lease_until = ?, attempts = attempts + 1
                    WHERE id = (
                        SELECT id FROM runs WHERE status = 'QUEUED'
-                           OR (status = 'RUNNING' AND lease_until <= ? AND attempts < 2)
+                           OR (status = 'RUNNING' AND lease_until <= ? AND attempts < COALESCE(json_extract(spec, '$.max_attempts'), 2))
                        ORDER BY created_at, id LIMIT 1
-                   ) RETURNING spec""",
+                   ) RETURNING id, spec, attempts""",
                 (token, now + lease_seconds, now),
             ).fetchone()
-        return Claim(RunSpec.model_validate_json(row["spec"]), token) if row else None
-
-    def finish(self, claim: Claim, outcome: EvaluationResult | RunError) -> bool:
-        result = isinstance(outcome, EvaluationResult)
-        with self.transaction() as db:
-            cursor = db.execute(
-                """UPDATE runs SET status = ?, result = ?, error = ?, lease_token = NULL, lease_until = NULL
-                   WHERE id = ? AND status = 'RUNNING' AND lease_token = ? AND lease_until > ?""",
-                ("SUCCEEDED" if result else "FAILED",
-                 outcome.model_dump_json() if result else None,
-                 None if result else outcome.model_dump_json(),
-                 str(claim.spec.run_id), claim.token, time()),
+            if row is None:
+                return None
+            db.execute(
+                """INSERT INTO run_attempts (run_id, number, status, started_at, heartbeat_at)
+                   VALUES (?, ?, 'RUNNING', ?, ?)""", (row["id"], row["attempts"], now, now),
             )
-            return cursor.rowcount == 1
+        return Claim(RunSpec.model_validate_json(row["spec"]), token)
+
+    def heartbeat(
+        self, claim: Claim, lease_seconds: float = 120, *, completed_through: date | None = None,
+    ) -> bool:
+        with self.transaction() as db:
+            now = time()
+            run = db.execute(
+                """UPDATE runs SET lease_until = ?
+                   WHERE id = ? AND status = 'RUNNING' AND lease_token = ? AND lease_until > ?
+                   RETURNING attempts""",
+                (now + lease_seconds, str(claim.spec.run_id), claim.token, now),
+            ).fetchone()
+            if run is None:
+                return False
+            db.execute(
+                """UPDATE run_attempts SET heartbeat_at = ?,
+                       completed_through = COALESCE(MAX(COALESCE(completed_through, ''), ?), completed_through)
+                   WHERE run_id = ? AND number = ?""",
+                (now, completed_through.isoformat() if completed_through else None,
+                 str(claim.spec.run_id), run["attempts"]),
+            )
+            return True
+
+    def list_attempts(self, run_id: UUID) -> list[RunAttempt]:
+        with self.connect() as db:
+            rows = db.execute(
+                "SELECT * FROM run_attempts WHERE run_id = ? ORDER BY number", (str(run_id),),
+            ).fetchall()
+        return [
+            RunAttempt(
+                number=row["number"], status=row["status"],
+                started_at=datetime.fromtimestamp(row["started_at"], UTC),
+                heartbeat_at=datetime.fromtimestamp(row["heartbeat_at"], UTC),
+                finished_at=datetime.fromtimestamp(row["finished_at"], UTC) if row["finished_at"] is not None else None,
+                completed_through=row["completed_through"],
+                error=RunError.model_validate_json(row["error"]) if row["error"] else None,
+            )
+            for row in rows
+        ]
+
+    def finish(self, claim: Claim, outcome: EvaluationResult | RunError, *, retry: bool = False) -> bool:
+        result = isinstance(outcome, EvaluationResult)
+        payload = outcome.model_dump_json()
+        attempt_status = "SUCCEEDED" if result else "FAILED"
+        with self.transaction() as db:
+            now = time()
+            run = db.execute(
+                """UPDATE runs
+                   SET status = CASE WHEN ? AND attempts < COALESCE(json_extract(spec, '$.max_attempts'), 2) THEN 'QUEUED' ELSE ? END,
+                       result = ?, error = CASE WHEN ? AND attempts < COALESCE(json_extract(spec, '$.max_attempts'), 2) THEN NULL ELSE ? END,
+                       lease_token = NULL, lease_until = NULL
+                   WHERE id = ? AND status = 'RUNNING' AND lease_token = ? AND lease_until > ?
+                   RETURNING attempts""",
+                (retry and not result, attempt_status, payload if result else None,
+                 retry and not result, None if result else payload, str(claim.spec.run_id), claim.token, now),
+            ).fetchone()
+            if run is None:
+                return False
+            db.execute(
+                """UPDATE run_attempts SET status = ?, finished_at = ?, error = ?
+                   WHERE run_id = ? AND number = ?""",
+                (attempt_status, now, None if result else payload, str(claim.spec.run_id), run["attempts"]),
+            )
+            return True
+
+
+def passed_smoke(
+    db: sqlite3.Connection, submission_id: UUID, team_id: str, archive: ArchiveRuntime, rules: Rules | None,
+) -> bool:
+    rows = db.execute(
+        """SELECT spec FROM runs WHERE team_id = ? AND submission_id = ? AND status = 'SUCCEEDED'
+           AND json_extract(spec, '$.kind') = 'smoke' ORDER BY created_at DESC""",
+        (team_id, str(submission_id)),
+    )
+    for row in rows:
+        spec = RunSpec.model_validate_json(row["spec"])
+        if spec.archive == archive and spec.trading_rules == rules:
+            return True
+    return False
 
 
 def enqueue(db: sqlite3.Connection, spec: RunSpec, team_id: str, key: str, now: datetime) -> Run:

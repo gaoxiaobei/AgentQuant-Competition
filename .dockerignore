@@ -1,0 +1,10 @@
+**
+!src/
+!src/agentquant/
+!src/agentquant/__init__.py
+!src/agentquant/sdk.py
+!src/agentquant/sandbox_runner.py
+!pyproject.toml
+!uv.lock
+!deploy/
+!deploy/strategy.Dockerfile

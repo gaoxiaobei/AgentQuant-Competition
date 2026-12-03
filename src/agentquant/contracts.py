@@ -5,13 +5,16 @@ from decimal import Decimal
 from typing import Annotated, Literal
 from uuid import UUID
 
-from pydantic import Field, StringConstraints
+from pydantic import Field, StringConstraints, model_validator
 
-from .sdk import Contract
+from .sdk import Contract, Decision, Position
+from .strategy_package import ArchiveRuntime
+from .trading_rules import Rules
 
 Identifier = Annotated[str, StringConstraints(min_length=1, max_length=64)]
 Title = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=80)]
 RunStatus = Literal["QUEUED", "RUNNING", "SUCCEEDED", "FAILED"]
+RunKind = Literal["validation", "official", "smoke"]
 
 
 class BaselineSource(Contract):
@@ -44,12 +47,25 @@ class CreateRun(Contract):
 class RunSpec(Contract):
     run_id: UUID
     submission_id: UUID
-    baseline_id: Identifier
+    baseline_id: Identifier | None = None
     dataset_id: Identifier
     rules_version: Identifier
     seed: int = 0
-    kind: Literal["validation", "official"] = "validation"
+    kind: RunKind = "validation"
     dataset_sha256: str | None = None
+    archive: ArchiveRuntime | None = None
+    trading_rules: Rules | None = None
+    max_attempts: Annotated[int, Field(ge=1, le=10)] = 2
+
+    @model_validator(mode="after")
+    def check_source(self) -> "RunSpec":
+        if (self.baseline_id is None) == (self.archive is None):
+            raise ValueError("exactly one strategy source is required")
+        if self.trading_rules is not None and self.trading_rules.version != self.rules_version:
+            raise ValueError("rules snapshot does not match its version")
+        if self.kind == "smoke" and self.archive is None:
+            raise ValueError("smoke tests require an archive")
+        return self
 
 
 class Metrics(Contract):
@@ -81,15 +97,54 @@ class TradePage(Contract):
     items: tuple[Trade, ...]
 
 
+ShortfallReason = Literal[
+    "CORPORATE_ACTION", "SUSPENDED", "OUTSIDE_UNIVERSE", "DIRECTION_BLOCKED", "PRICE_LIMIT",
+    "OPEN_UNAVAILABLE", "ORDER_LIMIT", "POSITION_LIMIT", "LOT_SIZE", "INSUFFICIENT_CASH",
+    "INSUFFICIENT_SHARES",
+]
+
+
+class OrderShortfall(Contract):
+    trading_date: date
+    asset_id: str
+    side: Literal["BUY", "SELL"]
+    shares: int
+    reason: ShortfallReason
+
+
+class AccountDay(Contract):
+    trading_date: date
+    cash: Decimal
+    positions: tuple[Position, ...]
+
+
+class DecisionDay(Contract):
+    trading_date: date
+    decision: Decision
+
+
 class EvaluationResult(Contract):
     metrics: Metrics
     equity: tuple[EquityPoint, ...]
     trades: tuple[Trade, ...]
+    order_shortfalls: tuple[OrderShortfall, ...] = ()
+    accounts: tuple[AccountDay, ...] = ()
+    decisions: tuple[DecisionDay, ...] = ()
 
 
 class RunError(Contract):
     code: str
     message: str
+
+
+class RunAttempt(Contract):
+    number: int
+    status: Literal["RUNNING", "EXPIRED", "SUCCEEDED", "FAILED"]
+    started_at: datetime
+    heartbeat_at: datetime
+    finished_at: datetime | None
+    completed_through: date | None
+    error: RunError | None
 
 
 class ErrorResponse(RunError):
@@ -104,7 +159,7 @@ class Run(Contract):
     status: RunStatus
     created_at: datetime
     error: RunError | None = None
-    kind: Literal["validation", "official"] = "validation"
+    kind: RunKind = "validation"
 
 
 class CatalogEntry(Contract):

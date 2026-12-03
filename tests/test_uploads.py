@@ -25,6 +25,11 @@ def test_reject_invalid_archive_paths(member: str) -> None:
         validate_archive(make_zip("strategy.py", member))
 
 
+def test_formal_archive_requires_versioned_manifest() -> None:
+    with pytest.raises(ApiError, match="ZIP"):
+        validate_archive(make_zip("strategy.py"), require_manifest=True)
+
+
 def test_reject_symbolic_links() -> None:
     link = ZipInfo("linked.txt")
     link.create_system = 3

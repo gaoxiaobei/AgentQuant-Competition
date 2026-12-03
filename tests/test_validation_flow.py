@@ -49,6 +49,14 @@ def test_http_worker_and_result(tmp_path: Path) -> None:
         assert result["trades"][0]["asset_id"] == "A001"
         assert result["trades"][0]["shares"] == 5000
         assert client.get(f"{run_url}/metrics").json() == result["metrics"]
+        attempts = client.get(f"{run_url}/attempts").json()
+        assert [(attempt["status"], attempt["completed_through"]) for attempt in attempts] == [
+            ("SUCCEEDED", "2026-01-08"),
+        ]
+        attachment = client.get(f"{run_url}/result/download")
+        assert attachment.headers["content-disposition"].startswith("attachment;")
+        assert attachment.json() == result
+        assert client.get(f"{run_url}/order-shortfalls").json()[0]["reason"] == "DIRECTION_BLOCKED"
         assert client.get(f"{run_url}/equity").json() == result["equity"]
         page = client.get(f"{run_url}/trades?limit=1").json()
         assert page == {"offset": 0, "limit": 1, "total": len(result["trades"]), "items": result["trades"][:1]}
@@ -74,6 +82,11 @@ def test_expired_worker_cannot_commit(tmp_path: Path) -> None:
         assert run_once(store)
         result = evaluate(load_dataset("synthetic-v1"), FactorRankStrategy(), RULES)
         assert not store.finish(expired, result)
+        assert not store.heartbeat(expired)
+        attempts = client.get(f"/api/v1/runs/{expired.spec.run_id}/attempts").json()
+        assert [(attempt["number"], attempt["status"]) for attempt in attempts] == [
+            (1, "EXPIRED"), (2, "SUCCEEDED"),
+        ]
 
 
 def test_future_price_changes_cannot_change_prior_trades() -> None:

@@ -45,13 +45,17 @@
 3. 带 `Idempotency-Key` 调用 `POST /api/v1/uploads/{id}/complete` 做结构检查。同队同键同上传可重试。ZIP 须在根目录提供 `strategy.py`，压缩大小最多 2 MiB，解压大小最多 16 MiB，最多 128 个条目。
 4. 在 `POST /api/v1/submissions` 中用 `source: {"kind":"archive","upload_id":"…"}` 创建不可覆盖的提交。响应包含队内版本号和服务端核验过的校验值。只有本队可以查询上传或下载已校验文件。
 
-ZIP 目前可上传、校验和存档。沙箱试运行接入前，ZIP 提交发起验证或选择最终版本会返回 `STRATEGY_SMOKE_TEST_REQUIRED`。内置策略可走完整的验证和正式评测流程。
+配置沙箱后，参赛策略包应包含根目录的 `manifest.json`，例如 `{"sdk_version":"1","entrypoint":"strategy.py","model_files":[]}`。入口提供模块函数 `initialize(context)` 和 `on_day(snapshot)`。旧格式 ZIP 仍可查询和存档。缺少清单的包不能开始冒烟测试。
+
+从仓库根目录运行 `docker build -f deploy/strategy.Dockerfile -t agentquant-strategy .`。读取本地镜像 ID，将其写入 API 环境变量 `AGENTQUANT_SANDBOX_SETTINGS` 的 JSON `image` 字段，例如 `{"image":"sha256:<镜像 ID>"}`。部署时由运维配置并验收资源限额、受信镜像和 Docker 服务。Worker 仅使用任务中锁定的本地镜像。API 无需访问 Docker 套接字。
+
+用 `POST /api/v1/submissions/{submission_id}/smoke-tests` 并带幂等键发起试运行，用 `GET /api/v1/smoke-tests/{run_id}` 查询。冒烟通过后，同一提交、策略摘要和沙箱配置才能发起验证或被选择为最终版本。冻结回执保留归档摘要、SDK 和运行设置。可使用 `AGENTQUANT_TEST_IMAGE` 为本地镜像 ID 的配置运行 Docker 集成测试。
 
 ### 赛事日程和正式评测
 
 联调赛事 ID 为 `track-2`。组织者通过 `PUT /api/v1/admin/competitions/track-2` 一次性配置带时区的 `validation_deadline`、`official_ready_at`，以及 `daily_validation_limit` 和 `quant_weight_bps`。前端通过 `GET /api/v1/competitions/track-2` 读取服务器时间与阶段。验证额度按北京时间的自然日计算，赛事尚未配置时每队每日可创建 20 个任务。
 
-1. 参赛队通过赛事的 `/datasets` 和 `/datasets/{id}/download` 下载验证样例。正式样例仅由 Worker 读取。
+1. 参赛队通过赛事的 `/datasets` 和 `/datasets/{id}/download` 下载获准的因子包。下载内容仅含交易日、标的 ID、时点、因子和数据字典。正式执行数据仅供可信组件读取。
 2. 队长通过赛事的 `/final-selection` 选择本队提交，第一次携带 `revision: 0`。后续变更携带服务器返回的当前修订号。
 3. 验证截止后，组织者调用 `POST /api/v1/admin/competitions/track-2/freeze`。队伍通过赛事的 `/freeze-receipt` 查回执。到截止时刻，新的验证任务和选择变更即时关闭。
 4. 到正式数据就绪时间后，组织者调用 `POST /api/v1/admin/official-runs` 创建批次。批次锁定独立样例的校验值，Worker 对每支已封榜队伍执行正式任务。组织者可以轮询批次，查询成功结果，带理由重跑失败任务。
@@ -89,10 +93,44 @@ npm --prefix apps/web run generate:api
 
 类型定义见 [contracts.py](../src/agentquant/contracts.py)、[sdk.py](../src/agentquant/sdk.py) 和 [evaluator.py](../src/agentquant/evaluator.py)。接口有变化时，提交模型、OpenAPI 快照、生成类型和受影响的测试。
 
-联调使用本地 SQLite 和人工数据，Worker 运行服务端内置策略。
+联调使用本地 SQLite 和人工数据。Worker 可运行服务端内置策略，以及配置沙箱后通过冒烟检查的队伍归档。验证任务支持从 `/runs/{run_id}/attempts` 查询尝试和进度，从 `/result/download` 下载结构化账本，从 `/order-shortfalls` 查询未成交原因。
 
 ## 数据接入交接
 
 数据工作包交付标准化数据包和版本清单。清单至少记录数据集 ID、模式版本、数据分区、覆盖交易日、可用时间口径、文件校验值和发布范围。训练和验证下载包与主办方评测快照按发布范围交付。供应方凭据保留在采集侧。
 
 赛务后端按数据集 ID 登记版本及授权信息。评测 Worker 按运行清单固定的数据集 ID 读取快照，校验版本和模式后交给评测器。前端通过业务 API 展示已授权的目录和下载入口。当前 [synthetic-v1.json](../src/agentquant/synthetic-v1.json) 可用于提前联调，真实数据包以评测输入模式和赛前数据规则验收。
+
+
+注册已验收的数据包时，为 API 和 Worker 指定相同的 `AGENTQUANT_DATA_ROOT`。数据负责方运行下面的命令，正式快照省略 `--public`，只发布训练因子时省略 `--evaluation`。
+
+```sh
+uv run --locked python -m agentquant.datasets --manifest manifest.json --public factors.json --evaluation snapshot.json --quality-report quality.json
+```
+
+`DatasetManifest` 定义分区、对象摘要、交易日、列字典及授权队伍。注册会校验对象摘要、交易日及因子模式，并按内容摘要存档。已登记版本不可被其他内容覆盖。正式配置可指定 `official_dataset_id`、起止交易日和 `trading_rules`，封榜保存规则快照，创建正式批次时核对已登记数据和质量报告。组委会和数据负责人负责按正式规则确认交易日历、质量口径及数据授权。
+
+## 正式批次更正和发布证据
+
+正式配置可指定版本化 `scoring_rules`、报告截止与补交截止。计分支持净收益的线性转换并限制在 0 至 100、按维度加权的报告分和按规则配置的同分排序。应使用组委会批准的规则。演示仍沿用 `demo-score-v1`。
+
+报告附件先通过 `POST /api/v1/report-attachments?name=...` 提交二进制内容，随后在报告中引用 `attachment_ids`。评委只能下载其所分配报告版本关联的附件。组织者可从 `/admin/leaderboards/{id}/evidence` 核查发布版本的来源和计分规则。
+
+数据负责人登记更正快照后，组织者用 `POST /api/v1/admin/official-runs/corrections` 提交 `dataset_id`、`supersedes` 和原因。新批次沿用冻结队伍和策略，旧榜单在新榜单发布前继续公开。已公开历史版本可通过 `/competitions/{competition_id}/leaderboards/{id}` 查询。
+
+## 运维与恢复演练
+
+`GET /healthz` 检查 API 到数据库的连通性。组织者可查询 `/api/v1/admin/operations` 的队列、Worker 存活、数据迟到和磁盘状态，以及 `/api/v1/admin/audit-events` 的赛务记录。验证诊断可以从 `/runs/{run_id}/logs` 下载尝试日志。净值接口接受 `max_points` 展示采样参数，完整结果下载保留原始账本。
+
+在与服务相同的 `AGENTQUANT_DB` 和 `AGENTQUANT_DATA_ROOT` 配置下，可创建带校验清单的备份。
+
+```sh
+uv run --locked python -m agentquant.backup create /path/to/new-backup
+uv run --locked python -m agentquant.backup verify /path/to/new-backup
+```
+
+恢复演练先验证备份，再将副本拷贝到隔离位置。令隔离服务的 `AGENTQUANT_DB` 指向其中的 `jobs.sqlite3`，`AGENTQUANT_DATA_ROOT` 指向 `datasets`，然后核对旧任务、冻结回执和数据摘要。沙箱镜像由运维另行保存并按冻结记录中的镜像 ID 核验。生产备份周期、恢复目标、告警规则及负载门槛使用已批准的运维配置。
+
+正式赛务配置中的 `max_worker_attempts` 固定每次运行允许的认领次数。成交规则的 `cost_schedule` 按执行日选择生效费用及滑点，`money_decimals` 和 `rounding` 固定现金与费用口径。默认值仅用于人工样例。
+
+需要临时下载地址时，先通过 `POST /api/v1/download-links` 提交文件的 `kind`（`dataset`、`strategy` 或 `report_attachment`）及 `id`。返回地址绑定申请会话，五分钟有效。下载时重新检查资源授权。旧的按会话授权下载接口继续适用。

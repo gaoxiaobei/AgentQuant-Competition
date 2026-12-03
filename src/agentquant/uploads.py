@@ -21,6 +21,7 @@ from .contracts import ErrorResponse
 from .http import ApiError, IdempotencyKey, Store
 from .jobs import JobStore
 from .sdk import Contract
+from .strategy_package import MANIFEST, read_manifest
 
 MAX_ARCHIVE_BYTES = 2 * 1024**2
 MAX_EXPANDED_BYTES = 16 * 1024**2
@@ -140,7 +141,7 @@ async def put_content(upload_id: UUID, request: Request, current: Authenticated,
     return Response(status_code=204)
 
 
-def validate_archive(content: bytes) -> None:
+def validate_archive(content: bytes, *, require_manifest: bool = False) -> None:
     try:
         with zipfile.ZipFile(io.BytesIO(content)) as archive:
             members = archive.infolist()
@@ -170,10 +171,15 @@ def validate_archive(content: bytes) -> None:
                     files.add(path)
             if any(files.intersection(path.parents) for path in paths):
                 raise ValueError("archive path conflicts with a file")
-            if ENTRYPOINT not in {item.filename for item in members if not item.is_dir()} or archive.testzip():
-                raise ValueError("missing entrypoint or invalid CRC")
+            names = {item.filename for item in members if not item.is_dir()}
+            if MANIFEST in names:
+                read_manifest(archive)
+            elif require_manifest or ENTRYPOINT not in names:
+                raise ValueError("missing strategy entrypoint")
+            if archive.testzip():
+                raise ValueError("invalid archive CRC")
     except (ValueError, OSError, EOFError, RuntimeError, zipfile.BadZipFile, zlib.error):
-        raise ApiError(400, "ARCHIVE_INVALID", "策略 ZIP 损坏、缺少 strategy.py 或含不支持的文件") from None
+        raise ApiError(400, "ARCHIVE_INVALID", "策略 ZIP 损坏、入口清单无效或含不支持的文件") from None
 
 
 @router.post("/uploads/{upload_id}/complete", operation_id="completeUpload",
@@ -192,7 +198,7 @@ def complete(upload_id: UUID, key: IdempotencyKey, current: Authenticated, reque
             check_validation(db, team_id, now)
             if row["content"] is None:
                 raise ApiError(409, "UPLOAD_CONTENT_REQUIRED", "请先上传策略包")
-            validate_archive(row["content"])
+            validate_archive(row["content"], require_manifest=request.app.state.sandbox is not None)
             row = db.execute(
                 "UPDATE uploads SET completed_at = ? WHERE id = ? RETURNING *", (now.isoformat(), str(upload_id)),
             ).fetchone()

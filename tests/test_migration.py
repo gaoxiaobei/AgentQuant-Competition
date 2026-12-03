@@ -55,3 +55,44 @@ def test_existing_demo_submissions_and_queue_survive_upgrade(tmp_path) -> None:
         assert run_once(app.state.jobs)
     with TestClient(create_app(path)) as client:
         assert client.get(f"/api/v1/runs/{run_id}/result").status_code == 200
+
+
+def test_legacy_official_batches_keep_run_references(tmp_path) -> None:
+    import sqlite3
+    from datetime import UTC, datetime
+    from uuid import uuid4
+
+    from agentquant.jobs import JobStore
+
+    database = tmp_path / "legacy.sqlite3"
+    jobs = JobStore(database)
+    with TestClient(create_app(database)):
+        pass
+    batch = str(uuid4())
+    team = str(uuid4())
+    run = str(uuid4())
+    submission = str(uuid4())
+    now = datetime.now(UTC).isoformat()
+    with sqlite3.connect(database) as connection:
+        connection.execute("DROP TABLE official_batches")
+        connection.execute(
+            """CREATE TABLE official_batches (
+                id TEXT PRIMARY KEY, competition_id TEXT NOT NULL UNIQUE,
+                dataset_sha256 TEXT NOT NULL, created_at TEXT NOT NULL
+            )""",
+        )
+        connection.execute("INSERT INTO official_batches VALUES (?, 'track-2', ?, ?)", (batch, "f" * 64, now))
+        connection.execute("INSERT INTO teams VALUES (?, 'Legacy', 'digest')", (team,))
+        connection.execute("INSERT INTO submissions (id, record, team_id) VALUES (?, '{}', ?)", (submission, team))
+        connection.execute(
+            """INSERT INTO runs (id, submission_id, idempotency_key, request, spec, status, created_at, team_id)
+               VALUES (?, ?, 'legacy', '{}', '{}', 'SUCCEEDED', ?, ?)""", (run, submission, now, team),
+        )
+        connection.execute("INSERT INTO official_runs VALUES (?, ?, ?, 1)", (run, batch, team))
+    with TestClient(create_app(database)):
+        with jobs.connect() as connection:
+            assert not connection.execute("PRAGMA foreign_key_check").fetchall()
+            assert connection.execute("SELECT id, dataset_id FROM official_batches").fetchone()[:] == (
+                batch, "synthetic-official-v1",
+            )
+            assert connection.execute("SELECT run_id, batch_id FROM official_runs").fetchone()[:] == (run, batch)

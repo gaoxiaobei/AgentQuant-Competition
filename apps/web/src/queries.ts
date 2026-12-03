@@ -8,6 +8,15 @@ export const catalogQuery = queryOptions({
   staleTime: 60_000,
 })
 
+export function datasetQuery(scope: string) {
+  return queryOptions({
+    queryKey: ['participant', scope, 'datasets'],
+    queryFn: ({ signal }) => api.datasets(signal),
+    enabled: scope !== 'demo',
+    staleTime: 30_000,
+  })
+}
+
 export function submissionsQuery(scope: string, offset = 0, limit?: number) {
   return queryOptions({
     queryKey: ['participant', scope, 'submissions', offset, limit],

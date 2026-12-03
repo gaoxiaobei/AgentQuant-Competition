@@ -43,15 +43,17 @@ export function useCompetition(enabled = true) {
 }
 
 export function CompetitionStatus({ competition, demo }: { competition: ReturnType<typeof useCompetition>; demo?: boolean }) {
-  if (demo) return <div className="competition-status"><span className="phase-badge"><FlaskConical size={14} aria-hidden="true" />匿名演示</span><span>人工样例行情</span></div>
   const { state, query, open } = competition
-  return (
-    <div className="competition-status">
-      <span className="phase-badge" data-open={open}><span className="status-dot" aria-hidden="true" />{state ? phases[state.phase] : query.isError ? '赛程暂不可用' : '正在读取赛程'}</span>
-      {state?.settings && <span><CalendarClock size={15} aria-hidden="true" />截止 {formatTime(state.settings.validation_deadline)}（北京时间）</span>}
-      {state && <span><Gauge size={15} aria-hidden="true" />每队每日验证上限 {state.settings?.daily_validation_limit ?? 20} 次</span>}
-      {state?.phase === 'validation' && !open && !query.isError && <p role="status">正在核实截止状态</p>}
-      {query.isError && <Feedback error={query.error} retry={() => void query.refetch()} />}
-    </div>
-  )
+  const details = [
+    { Icon: FlaskConical, title: '当前阶段', value: demo ? '匿名演示' : state ? phases[state.phase] : '正在读取', phase: true },
+    { Icon: CalendarClock, title: '验证截止 · 北京时间', value: demo ? '自由验证' : state?.settings ? formatTime(state.settings.validation_deadline) : '待公布' },
+    { Icon: Gauge, title: '每日上限', value: demo ? '演示专用' : state ? (state.settings?.daily_validation_limit ?? 20) + ' 次 / 队' : '待核实' },
+  ]
+  return <>
+    <div className="phase-grid">{details.map(({ Icon, title, value, phase }) => <div className="phase-cell" key={title}>
+      <span className="section-icon"><Icon size={16} /></span><div><small>{title}</small><strong className={phase ? 'phase-badge' : ''}>{value}</strong></div>
+    </div>)}</div>
+    {!demo && state?.phase === 'validation' && !open && !query.isError && <p role="status">正在核实截止状态</p>}
+    {!demo && query.isError && <Feedback error={query.error} retry={() => void query.refetch()} />}
+  </>
 }

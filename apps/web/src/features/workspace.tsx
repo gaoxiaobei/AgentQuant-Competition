@@ -1,17 +1,18 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { ArrowUpRight, Check, ChevronDown, Database, FileCode, FolderOpen, Play, Plus, SlidersHorizontal, Upload } from 'lucide-react'
+import { ArrowUpRight, ChevronDown, Database, FileCode, FolderOpen, Play, Plus, SlidersHorizontal, Upload } from 'lucide-react'
 import { useLayoutEffect, useRef, useState } from 'react'
 import { Link, useLocation, useNavigate, useNavigationType, useOutletContext } from 'react-router-dom'
 import { api, ApiError } from '../api'
 import type { Submission } from '../api'
 import { formatTime } from '../format'
-import { catalogQuery, runQuery, submissionsQuery } from '../queries'
+import { SmokeTest } from './smoke'
+import { datasetQuery, catalogQuery, runQuery, submissionsQuery } from '../queries'
 import { readLocal, validationStorageKey, writeLocal } from '../storage'
 import { Feedback, Loading } from '../ui'
 import { CompetitionStatus, useCompetition } from './competition-status'
 import type { ValidationContext } from './validation-gate'
 
-const pageSize = 15
+const pageSize = 6
 
 export type WorkspaceState = {
   scope: string
@@ -38,10 +39,14 @@ export function Workspace() {
   const [page, setPage] = useState(restored?.page ?? 0)
   const [name, setName] = useState('')
   const [baselineChoice, setBaseline] = useState('')
-  const dataset = catalog.data?.datasets.find(item => item.id === datasetChoice)?.id ?? catalog.data?.datasets[0]?.id ?? ''
+  const teamDatasets = useQuery(datasetQuery(scope))
+  const datasets = scope === 'demo' ? catalog.data?.datasets : teamDatasets.data
+  const dataset = datasets?.find(item => item.id === datasetChoice)?.id ?? datasets?.[0]?.id ?? ''
   const baseline = catalog.data?.baselines.find(item => item.id === baselineChoice)?.id
     ?? catalog.data?.baselines.find(item => item.id === 'factor-rank')?.id ?? catalog.data?.baselines[0]?.id ?? ''
   const submissions = useQuery(submissionsQuery(scope, page * pageSize, pageSize))
+  const [recentId, setRecentId] = useState(() => readLocal(validationStorageKey(scope, 'last-run')))
+  const recent = useQuery({ ...runQuery(scope, recentId ?? ''), enabled: !!recentId })
   const restore = useRef(restored)
   const live = useRef(false)
   const starting = useRef(false)
@@ -75,6 +80,7 @@ export function Workspace() {
       if (!live.current) return
       choose(submission)
       setName('')
+      document.querySelector<HTMLDetailsElement>('.save-submission')?.removeAttribute('open')
       setPage(0)
     },
     onError: refreshStage,
@@ -98,6 +104,8 @@ export function Workspace() {
     },
     onSuccess: (run, { item, context }) => {
       writeLocal(validationStorageKey(scope, `recent.${item.id}`), run.id)
+      writeLocal(validationStorageKey(scope, 'last-run'), run.id)
+      if (live.current) setRecentId(run.id)
       if (!live.current) return
       client.setQueryData(runQuery(scope, run.id).queryKey, run)
       const position = { ...context, scroll: window.scrollY }
@@ -111,33 +119,36 @@ export function Workspace() {
   const uncertain = start.error && start.variables?.item.id === selected?.id && start.variables?.context.dataset === dataset
     && (!(start.error instanceof ApiError) || start.error.status >= 500 || start.error.status === 408)
   const recoverable = selected && dataset && readLocal(validationStorageKey(scope, `request.${selected.id}.${dataset}`))
-  const mayRun = selected && !archive && dataset && (competition.open || uncertain || recoverable) && !start.isPending
+  const mayRun = selected && dataset && (competition.open || uncertain || recoverable) && !start.isPending
   const quota = start.error instanceof ApiError && start.error.code === 'VALIDATION_LIMIT'
 
   return (
     <>
       <header className="page-heading workspace-heading">
         <h1>策略验证</h1>
-        <CompetitionStatus competition={competition} demo={scope === 'demo'} />
+        <p>策略版本与验证任务</p>
+        {csrf && <Link to="/submissions/upload" className="button heading-action"><Upload size={15} />上传策略 ZIP</Link>}
       </header>
+      <CompetitionStatus competition={competition} demo={scope === 'demo'} />
       <div className="verification-grid">
         <section className="panel current-validation">
           <div className="panel-heading"><SlidersHorizontal size={18} aria-hidden="true" /><h2>本次验证</h2></div>
           <div className="current-version" aria-live="polite">
             <FileCode size={19} aria-hidden="true" />
-            <div><span>策略版本</span>
+            <div><small>当前策略版本</small>
               <strong>{selected?.name ?? '尚未选择策略'}</strong>
               {selected && <code>{versionLabel(selected)}</code>}
             </div>
           </div>
-          {archive && <p className="muted">此 ZIP 版本待沙箱试运行。</p>}
+          {archive && csrf && <SmokeTest key={selected.id} id={selected.id} scope={scope} csrf={csrf} open={competition.open} />}
           {catalog.isPending && <Loading>正在读取数据目录…</Loading>}
           {catalog.isError && <Feedback error={catalog.error} retry={() => void catalog.refetch()} />}
+          {teamDatasets.error && <Feedback error={teamDatasets.error} retry={() => void teamDatasets.refetch()} />}
           <label className="dataset-label" htmlFor="dataset"><Database size={15} aria-hidden="true" />验证数据</label>
           <select id="dataset" value={dataset} disabled={!dataset || start.isPending}
             onChange={event => { setDataset(event.target.value); start.reset() }}>
             {!dataset && <option value="">暂无可用数据集</option>}
-            {catalog.data?.datasets.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
+            {datasets?.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
           </select>
           {dataset && <p className="version"><code>{dataset}</code></p>}
           {quota ? <p className="feedback" role="alert">本队今日验证额度已用完（北京时间）。</p>
@@ -153,12 +164,11 @@ export function Workspace() {
           </button>
           {csrf && <div className="validation-links">
             <Link to="/final-submission" className="text-link">最终提交与回执 <ArrowUpRight size={14} aria-hidden="true" /></Link>
-            {competition.open && <Link to="/submissions/upload" className="text-link"><Upload size={15} aria-hidden="true" />上传 ZIP</Link>}
           </div>}
         </section>
 
         <section className="panel history-panel">
-          <h2 id="history-title">提交历史</h2>
+          <div className="history-head"><h2 id="history-title">提交历史</h2>
           <details className="save-submission">
             <summary className="button secondary"><Plus size={17} aria-hidden="true" />新建提交 <ChevronDown className="disclosure-arrow" size={15} aria-hidden="true" /></summary>
             <form className="submission-form" onSubmit={event => {
@@ -178,7 +188,7 @@ export function Workspace() {
                 {save.isPending ? '正在保存…' : '保存提交'}
               </button>
             </form>
-          </details>
+          </details></div>
           {save.isSuccess && <p className="success-message" role="status">已保存 · {versionLabel(save.data)}</p>}
           {submissions.isPending && <Loading>正在读取提交记录…</Loading>}
           {submissions.isError && <Feedback error={submissions.error} retry={() => void submissions.refetch()} />}
@@ -190,23 +200,21 @@ export function Workspace() {
           {!!submissions.data?.length && (
             <div className="table-scroll" tabIndex={0} role="region" aria-label="提交历史">
               <table>
-                <thead><tr><th scope="col">提交</th><th scope="col">版本</th><th scope="col">提交时间（北京时间）</th><th scope="col">操作</th></tr></thead>
+                <thead><tr><th scope="col">策略版本</th><th scope="col" className="source-col">来源</th><th scope="col">提交时间</th><th scope="col">选择</th></tr></thead>
                 <tbody>{submissions.data.map(item => {
                   const recent = readLocal(validationStorageKey(scope, `recent.${item.id}`))
                   const active = selected?.id === item.id
                   const control = `recent-${item.id}`
                   return (
                     <tr key={item.id} className={active ? 'selected-row' : undefined}>
-                      <th scope="row" className="submission-name"><span className="submission-entry"><FileCode size={17} aria-hidden="true" />{item.name}</span></th>
-                      <td className="submission-version"><code>{versionLabel(item)}</code>{item.source.kind === 'archive' && ' · ZIP'}</td>
+                      <th scope="row" className="submission-name"><span className="submission-entry"><FileCode size={17} aria-hidden="true" />{item.name}<code className="version-chip">{versionLabel(item)}</code></span></th>
+                      <td className="source-col"><code>{item.source.kind === 'archive' ? 'ZIP' : item.source.baseline_id}</code></td>
                       <td><time dateTime={item.created_at}>{formatTime(item.created_at)}</time></td>
                       <td><div className="row-actions">
-                        <button type="button" className="button secondary" aria-pressed={active}
+                        <label className="radio-hit"><input type="radio" name="submission" checked={active}
                           aria-label={`选择 ${item.name} ${versionLabel(item)}`} disabled={start.isPending}
-                          onClick={() => { if (!active) start.reset(); choose(item) }}>
-                          {active && <Check size={15} aria-hidden="true" />}{active ? '已选中' : '选择'}
-                        </button>
-                        {recent && <Link id={control} className="text-link" to={`/runs/${recent}`}
+                          onChange={() => { start.reset(); choose(item) }} /></label>
+                        {recent && <Link id={control} className="text-link recent-link" to={`/runs/${recent}`}
                           state={{ workspace: workspace(control), submission: item }}
                           onClick={event => {
                             if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
@@ -231,6 +239,12 @@ export function Workspace() {
             </nav>
           )}
         </section>
+        {recentId && <section className="panel recent-panel"><div className="panel-heading"><h2>本机最近验证</h2></div>
+          {recent.error && <Feedback error={recent.error} retry={() => void recent.refetch()} />}
+          {recent.data && <div className="grid gap-2"><strong>{recent.data.dataset_id}</strong><code>{recentId}</code>
+            <Link id="last-run" className="text-link" to={`/runs/${recentId}`} state={{ workspace: workspace('last-run') }}
+              onClick={() => { previousWorkspace.current = workspace('last-run') }}>查看结果 <ArrowUpRight size={14} /></Link></div>}
+        </section>}
       </div>
     </>
   )

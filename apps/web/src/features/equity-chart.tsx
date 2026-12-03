@@ -1,6 +1,7 @@
 import { LineChart } from 'echarts/charts'
 import { GridComponent, TooltipComponent } from 'echarts/components'
 import { init, use } from 'echarts/core'
+import { graphic } from 'echarts/core'
 import { CanvasRenderer } from 'echarts/renderers'
 import { useEffect, useRef } from 'react'
 import type { Result } from '../api'
@@ -37,7 +38,7 @@ export default function EquityChart({ points }: { points: Result['equity'] }) {
       },
       xAxis: {
         type: 'category',
-        boundaryGap: true,
+        boundaryGap: false,
         data: points.map((point) => point.trading_date),
         axisTick: { show: false },
         axisLabel: { color: axis, hideOverlap: true },
@@ -55,7 +56,7 @@ export default function EquityChart({ points }: { points: Result['equity'] }) {
         data: points.map((point) => Number(point.equity)),
         lineStyle: { color: line, width: 2 },
         itemStyle: { color: line },
-        areaStyle: { color: line, opacity: 0.07 },
+        areaStyle: { color: new graphic.LinearGradient(0, 0, 0, 1, [{ offset: 0, color: line }, { offset: 1, color: 'transparent' }]), opacity: 0.36 },
         symbolSize: 8,
         showSymbol: points.length <= 30,
       }],

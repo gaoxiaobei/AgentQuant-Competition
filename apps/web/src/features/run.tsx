@@ -5,7 +5,7 @@ import { Link, useLocation, useOutletContext, useParams } from 'react-router-dom
 import { api } from '../api'
 import type { Result, Run, Submission } from '../api'
 import { formatInteger, formatMoney, formatPercent, formatTime } from '../format'
-import { catalogQuery, isPending, resultPart, runQuery, submissionsQuery } from '../queries'
+import { catalogQuery, datasetQuery, isPending, resultPart, runQuery } from '../queries'
 import type { ValidationAccess } from '../session'
 import { Feedback, Loading } from '../ui'
 import type { WorkspaceState } from './workspace'
@@ -33,9 +33,14 @@ function RunView({ scope, runId }: { scope: string; runId: string }) {
   })
   const catalog = useQuery(catalogQuery)
   const provided = workspace && incoming?.submission?.id === run.data?.submission_id ? incoming?.submission : undefined
-  const submissions = useQuery({ ...submissionsQuery(scope), enabled: !!run.data && !provided })
-  const submission = provided ?? submissions.data?.find(item => item.id === run.data?.submission_id)
-  const dataset = catalog.data?.datasets.find(item => item.id === run.data?.dataset_id)
+  const detail = useQuery({
+    queryKey: ['participant', scope, 'submission', run.data?.submission_id],
+    queryFn: ({ signal }) => api.submission(run.data!.submission_id, signal, scope !== 'demo'),
+    enabled: !!run.data && !provided,
+  })
+  const submission = provided ?? detail.data
+  const teamDatasets = useQuery(datasetQuery(scope))
+  const dataset = (scope === 'demo' ? catalog.data?.datasets : teamDatasets.data)?.find(item => item.id === run.data?.dataset_id)
   const [copyStatus, setCopyStatus] = useState('')
 
   return (
@@ -50,7 +55,10 @@ function RunView({ scope, runId }: { scope: string; runId: string }) {
             <span className="status-dot" aria-hidden="true" />{statuses[run.data.status]}
           </span>}
         </div>
-        {submission && <p>{submission.name}{submission.version != null && <> · {versionLabel(submission)}</>}</p>}
+        {run.data && <div className="run-context"><strong>{submission?.name ?? '策略版本'} · {submission ? versionLabel(submission) : run.data.submission_id}</strong>
+          <span>{dataset?.name} <code>{run.data.dataset_id}</code></span><span>规则 <code>{run.data.rules_version}</code></span>
+          {!workspace && submission && <Link className="text-link" to="/" state={{ selected: submission, scope }}>在工作台选中此版本</Link>}</div>}
+        {detail.error && <Feedback error={detail.error} retry={() => void detail.refetch()} />}
       </header>
       {run.isPending && <Loading>正在读取验证任务…</Loading>}
       {run.isError && <Feedback error={run.error} retry={() => void run.refetch()} />}
@@ -70,9 +78,9 @@ function RunView({ scope, runId }: { scope: string; runId: string }) {
               try { await navigator.clipboard.writeText(runId); setCopyStatus('任务 ID 已复制') }
               catch { setCopyStatus('复制失败，可选中上方 ID 手动复制') }
             }}><Copy size={16} aria-hidden="true" />复制任务 ID</button>
-            {submission && !workspace && <Link className="text-link" to="/" state={{ selected: submission, scope }}>在工作台选中此版本</Link>}
           </div>
           <p className="muted" role="status">{copyStatus}</p>
+          <RunDiagnostics scope={scope} run={run.data} />
           {isPending(run.data) && !run.isError && <p className="muted">最近读取 {formatTime(new Date(run.dataUpdatedAt).toISOString())}</p>}
           {run.data.status === 'FAILED' && (
             <div className="feedback" role="alert">{run.data.error?.message ?? '评测未能完成。'} {run.data.error && <code>{run.data.error.code}</code>}</div>
@@ -99,7 +107,7 @@ function ResultDetails({ scope, runId }: { scope: string; runId: string }) {
 
   return (
     <>
-      <section className="result-metrics panel" aria-labelledby="metrics-title">
+      <section className="result-metrics" aria-labelledby="metrics-title">
         <h2 id="metrics-title">全周期指标</h2>
         {metrics.isPending && <Loading>正在读取指标…</Loading>}
         {metrics.isError && <Feedback error={metrics.error} retry={() => void metrics.refetch()} />}
@@ -192,4 +200,32 @@ function EquityRange({ points }: { points: Result['equity'] }) {
       </details>
     </>
   )
+}
+
+function RunDiagnostics({ scope, run }: { scope: string; run: Run }) {
+  const [expanded, setExpanded] = useState(false)
+  const [offset, setOffset] = useState(0)
+  const auth = scope !== 'demo'
+  const attempts = useQuery({
+    queryKey: ['participant', scope, 'runs', run.id, 'attempts', run.status],
+    queryFn: ({ signal }) => api.attempts(run.id, signal, auth), enabled: expanded,
+    refetchInterval: expanded && isPending(run) ? 5000 : false,
+  })
+  const shortfalls = useQuery({ ...resultPart(scope, run.id, 'order-shortfalls', signal =>
+    api.shortfalls(run.id, offset, signal, auth), [offset]), enabled: expanded && run.status === 'SUCCEEDED' })
+  return <details onToggle={e => setExpanded(e.currentTarget.open)}><summary>执行记录与下载</summary>
+    <div className="row-actions"><a className="text-link" href={`/api/v1/runs/${run.id}/logs`} download>下载执行日志</a>
+      {run.status === 'SUCCEEDED' && <a className="text-link" href={`/api/v1/runs/${run.id}/result/download`} download>下载完整结果</a>}</div>
+    {attempts.isFetching && <Loading>正在读取尝试记录…</Loading>}
+    {attempts.error && <Feedback error={attempts.error} retry={() => void attempts.refetch()} />}
+    {attempts.data?.map(a => <p key={a.number}>尝试 {a.number} · {a.status} {a.error?.message}</p>)}
+    {shortfalls.error && <Feedback error={shortfalls.error} retry={() => void shortfalls.refetch()} />}
+    {shortfalls.data && <><h3>未成交委托</h3>
+      {shortfalls.data.length === 0 && <p className="muted">当前页没有记录。</p>}
+      {shortfalls.data.map((v, i) => <p key={i}>{v.trading_date} · {v.asset_id} · {v.shares} 股 · {v.reason}</p>)}
+      {(offset > 0 || shortfalls.data.length === 50) && <div className="row-actions">
+        <button className="button" disabled={!offset} onClick={() => setOffset(offset - 50)}>上一页</button>
+        <button className="button" disabled={shortfalls.data.length < 50} onClick={() => setOffset(offset + 50)}>下一页</button></div>}
+    </>}
+  </details>
 }

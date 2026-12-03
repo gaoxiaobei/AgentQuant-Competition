@@ -28,7 +28,7 @@ export default function FinalSubmission() {
   })
   const submissions = useQuery(submissionsQuery(scope))
   const [candidateId, setCandidate] = useState('')
-  const candidate = submissions.data?.find(item => item.id === candidateId && item.source.kind === 'baseline')
+  const candidate = submissions.data?.find(item => item.id === candidateId)
   const current = submissions.data?.find(item => item.id === selection.data?.submission_id)
   const phase = competition.state?.phase
   const cutoff = !!phase && phase !== 'validation' && phase !== 'unconfigured'
@@ -72,8 +72,9 @@ export default function FinalSubmission() {
       <header className="page-heading">
         <Link to="/" className="text-link">返回策略验证</Link>
         <h1>最终提交与回执</h1>
-        <CompetitionStatus competition={competition} />
       </header>
+      <CompetitionStatus competition={competition} />
+      <div className="workspace-grid">
       <section className="panel">
         <h2>当前生效版本</h2>
         {selection.isPending && <Loading>正在读取最终选择…</Loading>}
@@ -88,10 +89,11 @@ export default function FinalSubmission() {
         <label htmlFor="final-candidate">提交版本</label>
         <select id="final-candidate" value={candidateId} onChange={event => { setCandidate(event.target.value); save.reset() }} disabled={!captain || !competition.open}>
           <option value="">选择版本</option>
-          {submissions.data?.map(item => <option key={item.id} value={item.id} disabled={item.source.kind === 'archive'}>
-            {item.name} · {versionLabel(item)}{item.source.kind === 'archive' ? ' · 待沙箱试运行' : ''}
+          {submissions.data?.map(item => <option key={item.id} value={item.id}>
+            {item.name} · {versionLabel(item)}{item.source.kind === 'archive' ? ' · ZIP' : ''}
           </option>)}
         </select>
+        {candidate?.source.kind === 'archive' && <p className="muted">ZIP 版本须通过当前运行环境的沙箱试运行。<Link className="text-link" to="/" state={{ selected: candidate, scope }}>前往试运行</Link></p>}
         {candidate && <p className="muted">{success ? `已验证 · 数据 ${success.dataset_id} · 规则 ${success.rules_version}` : '成功验证记录暂不可核实。'}</p>}
         <button ref={opener} type="button" className="button primary" aria-disabled={!canConfirm}
           onClick={() => {
@@ -101,6 +103,7 @@ export default function FinalSubmission() {
             dialog.current?.showModal()
           }}>确认最终版本</button>
       </section>
+      </div>
       {cutoff && (
         <section className="panel final-panel">
           <h2>冻结回执</h2>

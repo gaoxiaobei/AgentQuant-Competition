@@ -1,4 +1,5 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { UploadCloud } from 'lucide-react'
 import { useRef, useState } from 'react'
 import { Link, useOutletContext } from 'react-router-dom'
 import { api, ApiError } from '../api'
@@ -71,11 +72,12 @@ export default function StrategyUpload() {
   return (
     <>
       <header className="page-heading"><Link to="/" className="text-link">返回策略验证</Link><h1>上传策略 ZIP</h1>
-        <CompetitionStatus competition={competition} /></header>
-      <section className="panel identity-panel submission-form" onDragOver={event => event.preventDefault()}
+      </header>
+      <CompetitionStatus competition={competition} />
+      <section className="panel submission-form upload-form" onDragOver={event => event.preventDefault()}
         onDrop={event => { event.preventDefault(); pick(event.dataTransfer.files[0]) }}>
         <p>压缩包最多 2 MiB，解压最多 16 MiB，最多 128 项，根目录须有 strategy.py。</p>
-        <label htmlFor="strategy-zip">选择或拖入 ZIP</label>
+        <label className="drop-target" htmlFor="strategy-zip"><UploadCloud size={30} />选择或拖入 ZIP</label>
         <input ref={fileInput} id="strategy-zip" type="file" accept=".zip,application/zip" disabled={transfer.isPending || save.isPending}
           onChange={event => pick(event.target.files?.[0])} />
         {issue && <p className="feedback" role="alert">{issue}</p>}
@@ -102,7 +104,7 @@ export default function StrategyUpload() {
             {save.isError && <Feedback error={save.error} />}
             {save.isError && <Link to="/" className="text-link">核对提交历史</Link>}
             <button className="button primary" disabled={!competition.open || !name.trim() || save.isPending || save.isSuccess}>保存 ZIP 版本</button>
-            {save.data && <p role="status">已保存 v{save.data.version} · 待沙箱试运行</p>}
+            {save.data && <p role="status">已保存 v{save.data.version} · <Link className="text-link" to="/" state={{ selected: save.data, scope }}>前往沙箱试运行</Link></p>}
           </form>
         )}
       </section>

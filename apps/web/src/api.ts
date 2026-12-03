@@ -1,6 +1,6 @@
 import type { components } from './api.generated'
 
-type Schema = components['schemas']
+export type Schema = components['schemas']
 export type Catalog = Schema['Catalog']
 export type Submission = Schema['Submission']
 export type Run = Schema['Run']
@@ -68,6 +68,15 @@ export const api = {
   team: (id: string, signal: AbortSignal) => json<Team>(`/teams/${encodeURIComponent(id)}`, { signal }),
   createTeam: (body: Schema['TeamCreate'], csrf: string) => json<Schema['CreatedTeam']>('/teams', post(body, csrf)),
   joinTeam: (body: Schema['JoinTeam'], csrf: string) => json<Team>('/teams/join', post(body, csrf)),
+  datasets: (signal: AbortSignal) => json<Schema['CatalogEntry'][]>(competitionPath + '/datasets', { signal }),
+  submission: (id: string, signal: AbortSignal, auth: boolean) => json<Submission>('/submissions/' + encodeURIComponent(id), { signal, credentials: validationCredentials(auth) }),
+  smoke: (id: string, key: string, csrf: string) => json<Run>('/submissions/' + encodeURIComponent(id) + '/smoke-tests', post(undefined, csrf, { 'Idempotency-Key': key })),
+  smokeStatus: (id: string, signal: AbortSignal) => json<Run>('/smoke-tests/' + encodeURIComponent(id), { signal }),
+  downloadLink: (body: Schema['DatasetDownload'] | Schema['UploadDownload'] | Schema['AttachmentDownload'], csrf: string) =>
+    json<Schema['DownloadLink']>('/download-links', post(body, csrf)),
+  attempts: (id: string, signal: AbortSignal, auth: boolean) => runPart<Schema['RunAttempt'][]>(id, 'attempts', signal, auth),
+  shortfalls: (id: string, offset: number, signal: AbortSignal, auth: boolean) =>
+    runPart<Schema['OrderShortfall'][]>(id, 'order-shortfalls?limit=50&offset=' + offset, signal, auth),
   catalog: (signal: AbortSignal) => json<Catalog>('/catalog', { signal }),
   submissions: (signal: AbortSignal, authenticated: boolean, offset = 0, limit?: number) =>
     json<Submission[]>(limit === undefined ? '/submissions' : `/submissions?offset=${offset}&limit=${limit}`,

@@ -1,135 +1,143 @@
 import { useQuery } from '@tanstack/react-query'
-import { ArrowLeft, ChartNoAxesCombined, CircleAlert, Clock3, ReceiptText } from 'lucide-react'
+import { ArrowLeft, Copy, TrendingUp } from 'lucide-react'
 import { lazy, Suspense, useState } from 'react'
-import { Link, useOutletContext, useParams } from 'react-router-dom'
-import type { Result, Run } from '../api'
+import { Link, useLocation, useOutletContext, useParams } from 'react-router-dom'
+import { api } from '../api'
+import type { Result, Run, Submission } from '../api'
 import { formatInteger, formatMoney, formatPercent, formatTime } from '../format'
-import { catalogQuery, isPending, resultQuery, runQuery, submissionsQuery } from '../queries'
+import { catalogQuery, isPending, resultPart, runQuery, submissionsQuery } from '../queries'
 import type { ValidationAccess } from '../session'
 import { Feedback, Loading } from '../ui'
+import type { WorkspaceState } from './workspace'
+import { versionLabel } from './workspace'
 
 const EquityChart = lazy(() => import('./equity-chart'))
 const statuses: Record<Run['status'], string> = {
-  QUEUED: '排队中',
-  RUNNING: '运行中',
-  SUCCEEDED: '已完成',
-  FAILED: '评测失败',
+  QUEUED: '排队中', RUNNING: '运行中', SUCCEEDED: '已完成', FAILED: '评测失败',
 }
-const pageSize = 10
+const pageSize = 25
 
 export default function RunPage() {
   const { scope } = useOutletContext<ValidationAccess>()
   const { runId = '' } = useParams()
+  return <RunView key={`${scope}:${runId}`} scope={scope} runId={runId} />
+}
+
+function RunView({ scope, runId }: { scope: string; runId: string }) {
+  const location = useLocation()
+  const incoming = location.state as { workspace?: WorkspaceState; submission?: Submission } | null
+  const workspace = incoming?.workspace?.scope === scope ? incoming.workspace : undefined
   const run = useQuery({
     ...runQuery(scope, runId),
-    refetchInterval: ({ state }) => !state.error && isPending(state.data) ? 2_000 : false,
+    refetchInterval: ({ state }) => !state.error && navigator.onLine && isPending(state.data) ? 2_000 : false,
   })
   const catalog = useQuery(catalogQuery)
-  const submissions = useQuery(submissionsQuery(scope))
-  const result = useQuery({
-    ...resultQuery(scope, runId),
-    enabled: run.data?.status === 'SUCCEEDED',
-  })
-  const submissionName = submissions.data?.find((item) => item.id === run.data?.submission_id)?.name
-  const datasetName = catalog.data?.datasets.find((item) => item.id === run.data?.dataset_id)?.name
+  const provided = workspace && incoming?.submission?.id === run.data?.submission_id ? incoming?.submission : undefined
+  const submissions = useQuery({ ...submissionsQuery(scope), enabled: !!run.data && !provided })
+  const submission = provided ?? submissions.data?.find(item => item.id === run.data?.submission_id)
+  const dataset = catalog.data?.datasets.find(item => item.id === run.data?.dataset_id)
+  const [copyStatus, setCopyStatus] = useState('')
 
   return (
     <>
-      <Link to="/" className="text-link back-link"><ArrowLeft size={16} aria-hidden="true" />返回策略验证</Link>
-      <header className="page-heading">
-        <h1>验证结果</h1>
-        {submissionName && <p>{submissionName}</p>}
+      <Link to="/" state={workspace ? { workspace } : undefined} className="text-link back-link">
+        <ArrowLeft size={16} aria-hidden="true" />返回策略验证
+      </Link>
+      <header className="page-heading run-heading">
+        <div className="run-title-line">
+          <h1>验证结果</h1>
+          {run.data && <span className={`badge status-${run.data.status.toLowerCase()}`} role="status">
+            <span className="status-dot" aria-hidden="true" />{statuses[run.data.status]}
+          </span>}
+        </div>
+        {submission && <p>{submission.name}{submission.version != null && <> · {versionLabel(submission)}</>}</p>}
       </header>
       {run.isPending && <Loading>正在读取验证任务…</Loading>}
       {run.isError && <Feedback error={run.error} retry={() => void run.refetch()} />}
+      {run.data?.status === 'SUCCEEDED' && <ResultDetails scope={scope} runId={runId} />}
       {run.data && (
-        <section className="panel run-panel" aria-labelledby="run-title">
-          <div className="panel-heading">
-            <span className="section-icon"><Clock3 size={20} /></span>
-            <h2 id="run-title">任务状态</h2>
-            <span className={`badge status-${run.data.status.toLowerCase()}`} role="status">{statuses[run.data.status]}</span>
-          </div>
+        <details className="run-panel" open={run.data.status !== 'SUCCEEDED' ? true : undefined}>
+          <summary>任务详情</summary>
           <dl className="metadata">
-            <div><dt>验证数据</dt><dd>{datasetName ?? run.data.dataset_id}</dd></div>
+            <div><dt>策略版本</dt><dd>{submission && <>{submission.name}{submission.version != null && <> · {versionLabel(submission)}</>}<br /></>}<code>{run.data.submission_id}</code></dd></div>
+            <div><dt>验证数据</dt><dd>{dataset && <>{dataset.name}<br /></>}<code>{run.data.dataset_id}</code></dd></div>
             <div><dt>规则版本</dt><dd><code>{run.data.rules_version}</code></dd></div>
             <div><dt>创建时间（北京时间）</dt><dd><time dateTime={run.data.created_at}>{formatTime(run.data.created_at)}</time></dd></div>
             <div><dt>任务 ID</dt><dd><code>{runId}</code></dd></div>
           </dl>
-          {!run.isError && run.data.status === 'QUEUED' && <Loading>正在等待评测进程领取任务…</Loading>}
-          {!run.isError && run.data.status === 'RUNNING' && <Loading>正在运行日频评测…</Loading>}
+          <div className="row-actions">
+            <button type="button" className="button secondary" onClick={async () => {
+              try { await navigator.clipboard.writeText(runId); setCopyStatus('任务 ID 已复制') }
+              catch { setCopyStatus('复制失败，可选中上方 ID 手动复制') }
+            }}><Copy size={16} aria-hidden="true" />复制任务 ID</button>
+            {submission && !workspace && <Link className="text-link" to="/" state={{ selected: submission, scope }}>在工作台选中此版本</Link>}
+          </div>
+          <p className="muted" role="status">{copyStatus}</p>
+          {isPending(run.data) && !run.isError && <p className="muted">最近读取 {formatTime(new Date(run.dataUpdatedAt).toISOString())}</p>}
           {run.data.status === 'FAILED' && (
-            <div className="feedback" role="alert">
-              <CircleAlert size={17} aria-hidden="true" />
-              <span>{run.data.error?.message ?? '评测未能完成。'} {run.data.error && <code>{run.data.error.code}</code>}</span>
-            </div>
+            <div className="feedback" role="alert">{run.data.error?.message ?? '评测未能完成。'} {run.data.error && <code>{run.data.error.code}</code>}</div>
           )}
-        </section>
+        </details>
       )}
-      {run.data?.status === 'SUCCEEDED' && result.isPending && <Loading>正在读取评测结果…</Loading>}
-      {result.isError && <Feedback error={result.error} retry={() => void result.refetch()} />}
-      {result.data && <ResultDetails result={result.data} key={runId} />}
     </>
   )
 }
 
-function ResultDetails({ result }: { result: Result }) {
-  const { metrics, equity, trades } = result
-  const [tradePage, setTradePage] = useState(0)
-  const pageCount = Math.ceil(trades.length / pageSize)
-  const pageTrades = trades.slice(tradePage * pageSize, (tradePage + 1) * pageSize)
+function ResultDetails({ scope, runId }: { scope: string; runId: string }) {
+  const auth = scope !== 'demo'
+  const [page, setPage] = useState(0)
+  const metrics = useQuery(resultPart(scope, runId, 'metrics', signal => api.metrics(runId, signal, auth)))
+  const equity = useQuery(resultPart(scope, runId, 'equity', signal => api.equity(runId, signal, auth)))
+  const trades = useQuery(resultPart(scope, runId, 'trades', signal => api.trades(runId, page * pageSize, pageSize, signal, auth), [page * pageSize, pageSize]))
+  const [lastTotal, setLastTotal] = useState<number>()
+  const total = trades.data?.total ?? lastTotal
+
+  function goToPage(next: number) {
+    setLastTotal(total)
+    setPage(next)
+  }
 
   return (
     <>
-      <dl className="metrics" aria-label="关键指标">
-        <div><dt>期末净值</dt><dd>{formatMoney(metrics.final_equity)}</dd></div>
-        <div><dt>净收益率</dt><dd>{formatPercent(metrics.net_return)}</dd></div>
-        <div><dt>最大回撤</dt><dd>{formatPercent(metrics.max_drawdown)}</dd></div>
-        <div><dt>交易费用</dt><dd>{formatMoney(metrics.total_fees)}</dd></div>
-      </dl>
-      <section className="panel chart-panel" aria-labelledby="equity-title">
-        <div className="panel-heading">
-          <span className="section-icon"><ChartNoAxesCombined size={20} /></span>
-          <div><h2 id="equity-title">净值曲线</h2><p>初始资金 {formatMoney(metrics.initial_cash)}</p></div>
-        </div>
-        {equity.length ? (
-          <Suspense fallback={<Loading>正在加载净值曲线…</Loading>}><EquityChart points={equity} /></Suspense>
-        ) : <p className="empty">本次验证暂无净值记录。</p>}
-        {!!equity.length && (
-          <details>
-            <summary>查看逐日净值</summary>
-            <div className="table-scroll" role="region" aria-label="逐日净值" tabIndex={0}>
-              <table>
-                <thead><tr><th scope="col">交易日</th><th scope="col" className="numeric">净值</th></tr></thead>
-                <tbody>{equity.map((point) => (
-                  <tr key={point.trading_date}>
-                    <td><time dateTime={point.trading_date}>{point.trading_date}</time></td>
-                    <td className="numeric">{formatMoney(point.equity)}</td>
-                  </tr>
-                ))}</tbody>
-              </table>
-            </div>
-          </details>
+      <section className="result-metrics panel" aria-labelledby="metrics-title">
+        <h2 id="metrics-title">全周期指标</h2>
+        {metrics.isPending && <Loading>正在读取指标…</Loading>}
+        {metrics.isError && <Feedback error={metrics.error} retry={() => void metrics.refetch()} />}
+        {metrics.data && (
+          <dl className="metrics">
+            <div><dt>净收益率</dt><dd className={Number(metrics.data.net_return) > 0 ? 'metric-positive' : Number(metrics.data.net_return) < 0 ? 'metric-negative' : undefined}>
+              {Number(metrics.data.net_return) > 0 && '+'}{formatPercent(metrics.data.net_return)}
+            </dd></div>
+            <div><dt aria-describedby="drawdown-note">最大回撤</dt><dd>{formatPercent(metrics.data.max_drawdown)}</dd></div>
+            <div><dt>期末净值</dt><dd>{formatMoney(metrics.data.final_equity)}</dd></div>
+            <div><dt>总费用</dt><dd>{formatMoney(metrics.data.total_fees)}</dd></div>
+          </dl>
         )}
+        <p id="drawdown-note" className="muted">最大回撤以正值表示损失幅度。</p>
+      </section>
+      <section className="panel chart-panel" aria-labelledby="equity-title">
+        <div className="panel-heading"><TrendingUp size={18} aria-hidden="true" /><h2 id="equity-title">净值曲线</h2></div>
+        {equity.isPending && <Loading>正在读取净值…</Loading>}
+        {equity.isError && <Feedback error={equity.error} retry={() => void equity.refetch()} />}
+        {equity.data && (equity.data.length ? <EquityRange points={equity.data} /> : <p className="empty">本次验证暂无净值记录。</p>)}
       </section>
       <section className="panel trade-panel" aria-labelledby="trades-title">
         <div className="panel-heading">
-          <span className="section-icon blue"><ReceiptText size={20} /></span>
-          <div><h2 id="trades-title">成交明细</h2><p>共 {formatInteger(trades.length)} 笔成交</p></div>
+          <h2 id="trades-title">成交明细</h2>{total !== undefined && <p>共 {formatInteger(total)} 笔</p>}
         </div>
-        {!trades.length && <p className="empty">本次验证无成交。</p>}
-        {!!trades.length && (
+        {trades.isPending && <Loading>正在读取第 {page + 1} 页…</Loading>}
+        {trades.isError && <Feedback error={trades.error} retry={() => void trades.refetch()} />}
+        {trades.data?.total === 0 && <p className="empty">本次验证无成交。</p>}
+        {trades.data && trades.data.total > 0 && trades.data.items.length === 0 && <p className="empty">此页暂无成交。</p>}
+        {!!trades.data?.items.length && (
           <div className="table-scroll" tabIndex={0} role="region" aria-label="成交明细">
             <table>
-              <thead>
-                <tr><th scope="col">交易日</th><th scope="col">标的</th><th scope="col">方向</th>
-                  <th scope="col" className="numeric">数量</th><th scope="col" className="numeric">价格</th>
-                  <th scope="col" className="numeric">费用</th></tr>
-              </thead>
-              <tbody>{pageTrades.map((trade, index) => (
-                <tr key={tradePage * pageSize + index}>
+              <thead><tr><th scope="col">交易日</th><th scope="col">标的</th><th scope="col">方向</th>
+                <th scope="col" className="numeric">数量</th><th scope="col" className="numeric">价格</th><th scope="col" className="numeric">费用</th></tr></thead>
+              <tbody>{trades.data.items.map((trade, index) => (
+                <tr key={trades.data.offset + index}>
                   <td><time dateTime={trade.trading_date}>{trade.trading_date}</time></td>
-                  <td><code>{trade.asset_id}</code></td>
-                  <td>{trade.side === 'BUY' ? '买入' : '卖出'}</td>
+                  <td><code>{trade.asset_id}</code></td><td>{trade.side === 'BUY' ? '买入' : '卖出'}</td>
                   <td className="numeric">{formatInteger(trade.shares)}</td>
                   <td className="numeric">{formatMoney(trade.price)}</td>
                   <td className="numeric">{formatMoney(trade.fee)}</td>
@@ -138,14 +146,50 @@ function ResultDetails({ result }: { result: Result }) {
             </table>
           </div>
         )}
-        {pageCount > 1 && (
+        {(page > 0 || (total ?? 0) > pageSize) && (
           <nav className="pagination" aria-label="成交分页">
-            <button className="button secondary" onClick={() => setTradePage(tradePage - 1)} disabled={tradePage === 0}>上一页</button>
-            <span aria-live="polite">第 {tradePage + 1} / {pageCount} 页</span>
-            <button className="button secondary" onClick={() => setTradePage(tradePage + 1)} disabled={tradePage + 1 === pageCount}>下一页</button>
+            <button className="button secondary" aria-disabled={page === 0} onClick={() => { if (page > 0) goToPage(page - 1) }}>上一页</button>
+            <span aria-live="polite">第 {page + 1} / {Math.max(1, Math.ceil((total ?? 0) / pageSize))} 页</span>
+            <button className="button secondary" aria-disabled={(page + 1) * pageSize >= (total ?? 0)}
+              onClick={() => { if ((page + 1) * pageSize < (total ?? 0)) goToPage(page + 1) }}>下一页</button>
           </nav>
         )}
       </section>
+    </>
+  )
+}
+
+function EquityRange({ points }: { points: Result['equity'] }) {
+  const first = points[0].trading_date
+  const last = points[points.length - 1].trading_date
+  const [start, setStart] = useState('')
+  const [end, setEnd] = useState('')
+  const [showAll, setShowAll] = useState(false)
+  const selected = points.filter(point => point.trading_date >= (start || first) && point.trading_date <= (end || last))
+  const rows = showAll ? points : selected
+
+  return (
+    <>
+      <div className="chart-controls">
+        <label>开始日期<input type="date" value={start || first} min={first} max={end || last} onChange={event => setStart(event.target.value)} /></label>
+        <label>结束日期<input type="date" value={end || last} min={start || first} max={last} onChange={event => setEnd(event.target.value)} /></label>
+        <button className="button secondary" type="button" onClick={() => { setStart(''); setEnd('') }}>重置区间</button>
+      </div>
+      <p className="muted">当前图表区间 {start || first} 至 {end || last} · {selected.length} 个交易日</p>
+      {selected.length ? <Suspense fallback={<Loading>正在加载净值曲线…</Loading>}><EquityChart points={selected} /></Suspense>
+        : <p className="empty">此区间暂无净值记录。</p>}
+      <details>
+        <summary>查看净值数值表</summary>
+        <label className="inline-check"><input type="checkbox" checked={showAll} onChange={event => setShowAll(event.target.checked)} />显示完整已加载序列</label>
+        <div className="table-scroll" role="region" aria-label="逐日净值" tabIndex={0}>
+          <table>
+            <thead><tr><th scope="col">交易日</th><th scope="col" className="numeric">净值</th></tr></thead>
+            <tbody>{rows.map(point => (
+              <tr key={point.trading_date}><td>{point.trading_date}</td><td className="numeric">{formatMoney(point.equity)}</td></tr>
+            ))}</tbody>
+          </table>
+        </div>
+      </details>
     </>
   )
 }

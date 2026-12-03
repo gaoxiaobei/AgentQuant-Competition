@@ -2,7 +2,8 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { Link, useOutletContext, useParams } from 'react-router-dom'
 import { api, ApiError } from '../api'
-import type { Assignment, Identity } from '../api'
+import type { Assignment, Identity, Schema } from '../api'
+import { DownloadLink } from './download-link'
 import { formatTime } from '../format'
 import type { ValidationAccess } from '../session'
 import { Feedback, Loading } from '../ui'
@@ -28,29 +29,41 @@ export function Reports() {
   })
   const [title, setTitle] = useState('')
   const [body, setBody] = useState('')
-  const canSubmit = !!receipt.data && !receipt.isError && !competition.query.isError && phase !== 'published'
+  const [attachments, setAttachments] = useState<Schema['ReportAttachment'][]>([])
+  const deadline = competition.state?.settings?.report_supplement_deadline ?? competition.state?.settings?.report_deadline
+  const closed = !!deadline && !!competition.state && Date.parse(competition.state.server_time) >= Date.parse(deadline)
+  const attach = useMutation({
+    mutationFn: (file: File) => api.attachReport(file, csrf!),
+    onSuccess: item => setAttachments(list => [...list, item]),
+  })
+  const canSubmit = !closed && !!receipt.data && !receipt.isError && !competition.query.isError && phase !== 'published'
   const save = useMutation({
-    mutationFn: () => api.submitReport({ title: title.trim(), body: body.trim(), attachment_ids: [] }, csrf!),
-    onSuccess: () => { setTitle(''); setBody('') },
+    mutationFn: () => api.submitReport({ title: title.trim(), body: body.trim(), attachment_ids: attachments.map(item => item.id) }, csrf!),
+    onSuccess: () => { setTitle(''); setBody(''); setAttachments([]); attach.reset() },
     onSettled: () => client.invalidateQueries({ queryKey: key }),
   })
   return <>
     <header className="page-heading"><h1>我的报告</h1></header>
-    <section className="panel">
+    <div className="workspace-grid"><section className="panel">
       <h2>提交新版本</h2>
       {competition.query.isError && <Feedback error={competition.query.error} retry={() => void competition.query.refetch()} />}
       {receipt.isError && <Feedback error={receipt.error} retry={() => void receipt.refetch()} />}
-      {!canSubmit && <p className="muted">{phase === 'published' ? '榜单已发布，报告已锁定。' : '取得冻结回执后可提交。'} <Link to="/final-submission">查看回执</Link></p>}
+      {!canSubmit && <p className="muted">{phase === 'published' ? '榜单已发布，报告已锁定。' : closed ? '报告窗口已截止。' : '取得冻结回执后可提交。'} <Link to="/final-submission">查看回执</Link></p>}
       <form className="submission-form" onSubmit={event => {
         event.preventDefault()
-        if (canSubmit && title.trim() && body.trim() && !save.isPending
+        if (canSubmit && title.trim() && body.trim() && !save.isPending && !attach.isPending
           && (!save.error || window.confirm('请先核对历史。确认提交一个新版本？'))) save.mutate()
       }}>
         <label>标题<input required maxLength={80} value={title} onChange={event => setTitle(event.target.value)} disabled={!canSubmit || save.isPending} /></label>
         <label>正文<textarea required maxLength={50000} rows={8} value={body} onChange={event => setBody(event.target.value)} disabled={!canSubmit || save.isPending} /></label>
+        <label>添加附件（每个最多 8 MiB，最多 10 个）<input type="file" disabled={!canSubmit || save.isPending || attach.isPending || attachments.length >= 10}
+          onChange={e => { const file = e.target.files?.[0]; if (file) attach.mutate(file); e.target.value = '' }} /></label>
+        {attach.isPending && <Loading>正在上传附件…</Loading>}{attach.error && <Feedback error={attach.error} />}
+        {attachments.map(item => <div key={item.id} className="row-actions">{item.name}
+          <button type="button" className="button" disabled={save.isPending} onClick={() => setAttachments(list => list.filter(a => a.id !== item.id))}>移除</button></div>)}
         {save.error && <Feedback error={save.error} />}
         {save.data && <p role="status">报告 v{save.data.version} 已保存。</p>}
-        <button className="button primary" disabled={!canSubmit || !title.trim() || !body.trim() || save.isPending}>提交报告</button>
+        <button className="button primary" disabled={!canSubmit || !title.trim() || !body.trim() || attach.isPending || save.isPending}>提交报告</button>
       </form>
     </section>
     <section className="panel final-panel">
@@ -60,10 +73,14 @@ export function Reports() {
       {reports.data?.length === 0 && <p className="empty">暂无报告。</p>}
       {reports.data?.map(report => <details key={report.id}>
         <summary>{report.title} · v{report.version} · {formatTime(report.created_at)}（北京时间）</summary>
-        <div className="report-content">{report.body}</div>
+        <div className="report-content">{report.body}</div><ReportAttachments ids={report.attachment_ids} csrf={csrf!} />
       </details>)}
-    </section>
+    </section></div>
   </>
+}
+
+export function ReportAttachments({ ids, csrf }: { ids?: string[]; csrf: string }) {
+  return <>{ids?.map((id, index) => <div key={id} className="dataset-row"><span>附件 {index + 1}</span><DownloadLink id={id} kind="report_attachment" csrf={csrf} /></div>)}</>
 }
 
 export function Reviews() {
@@ -118,7 +135,7 @@ function ReviewForm({ assignment, csrf, refresh }: { assignment: Assignment; csr
     <section className="panel">
       <h2>{assignment.report.title} · v{assignment.report.version}</h2>
       <p className="muted">细则版本 {assignment.rubric_version}</p>
-      <div className="report-content">{assignment.report.body}</div>
+      <div className="report-content">{assignment.report.body}</div><ReportAttachments ids={assignment.report.attachment_ids} csrf={csrf} />
     </section>
     <section className="panel submission-form">
       <h2>{locked ? '评分已锁定' : '填写评分'}</h2>

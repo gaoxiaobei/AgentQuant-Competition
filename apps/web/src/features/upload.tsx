@@ -5,6 +5,7 @@ import { Link, useOutletContext } from 'react-router-dom'
 import { api, ApiError } from '../api'
 import type { Upload } from '../api'
 import type { ValidationAccess } from '../session'
+import { DownloadLink } from './download-link'
 import { Feedback } from '../ui'
 import { CompetitionStatus, useCompetition } from './competition-status'
 
@@ -83,6 +84,7 @@ export default function StrategyUpload() {
         {issue && <p className="feedback" role="alert">{issue}</p>}
         {file && <p>{file.name} · {file.size} 字节</p>}
         {upload && <p>已登记 <code>{upload.id}</code> · {upload.status === 'READY' ? '结构校验通过' : '等待结构校验'}<br /><code>{upload.sha256}</code></p>}
+        {upload?.status === 'READY' && csrf && <DownloadLink kind="strategy" id={upload.id} csrf={csrf} />}
         {transfer.isError && <Feedback error={transfer.error} />}
         {recover && !registered.current && <p className="muted">原登记结果无法核实。再次操作会请求新登记。</p>}
         <div className="row-actions">

@@ -173,3 +173,10 @@ dialog > * + * { margin-top: 14px; }
 @media (max-width: 720px) { .metrics dd { font-size: 21px; } }
 .dataset-row { display: flex; gap: 12px; align-items: center; justify-content: space-between; padding-block: 10px; }
 .recent-panel { grid-area: recent; }
+.team-layout { display: grid; align-items: start; grid-template-columns: minmax(220px,.75fr) minmax(0,1.5fr); gap: 24px; }
+.team-layout > .identity-panel { margin: 0; max-width: none; }
+@media (max-width: 960px) { .team-layout { grid-template-columns: minmax(0,1fr); } }
+.fields-grid { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(230px,100%),1fr)); gap: 16px; padding-block: 12px; }
+.fields-grid label { display: grid; gap: 6px; }
+.config-form { max-width: 860px; }
+.config-form > button { justify-self: start; }

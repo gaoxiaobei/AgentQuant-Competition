@@ -74,16 +74,21 @@ function AccountTeam({ identity, returnTo }: { identity: Identity; returnTo?: st
         {identity.role !== 'participant' && <p className="muted">参赛选手账号可在此创建或加入队伍。</p>}
       </section>
       {identity.role === 'participant' && (identity.team_id ? (
-        <TeamDetails identityId={identity.id} teamId={identity.team_id} inviteCode={inviteCode} returnTo={returnTo} />
+        <TeamDetails identity={identity} onTransfer={showTeam} teamId={identity.team_id} inviteCode={inviteCode} returnTo={returnTo} />
       ) : <TeamForms csrf={identity.csrf_token} onTeam={showTeam} disabled={logout.isPending} />)}
     </div>
   )
 }
 
-function TeamDetails({ identityId, teamId, inviteCode, returnTo }: {
-  identityId: string; teamId: string; inviteCode: string; returnTo?: string
+function TeamDetails({ identity, onTransfer, teamId, inviteCode, returnTo }: {
+  identity: Identity; onTransfer: (team: Team) => void; teamId: string; inviteCode: string; returnTo?: string
 }) {
-  const team = useQuery(teamQuery(identityId, teamId))
+  const team = useQuery(teamQuery(identity.id, teamId))
+  const transfer = useMutation({
+    mutationFn: (member: string) => api.transferCaptain(teamId, member, identity.csrf_token),
+    onSuccess: result => onTransfer(result),
+    onError: () => team.refetch(),
+  })
   return (
     <section className="panel identity-panel">
       <div className="panel-heading">
@@ -102,10 +107,14 @@ function TeamDetails({ identityId, teamId, inviteCode, returnTo }: {
       {team.isSuccess && (
         <ul className="catalog-list">
           {team.data.members.map((member) => (
-            <li key={member.id}><strong>{member.username}</strong><span className="muted">{member.captain ? '队长' : '成员'}</span></li>
+            <li key={member.id}><strong>{member.username}</strong><span className="muted">{member.captain ? '队长' : '成员'}</span>
+              {!member.captain && identity.captain && <button className="button" disabled={transfer.isPending} onClick={() => {
+                if (window.confirm('将最终提交权限移交给 ' + member.username + '？')) transfer.mutate(member.id)
+              }}>移交队长</button>}</li>
           ))}
         </ul>
       )}
+      {transfer.error && <Feedback error={transfer.error} />}
       <div className="identity-actions">
         <Link className="button primary" to={returnTo ?? '/'}>进入策略验证 <ArrowRight size={16} aria-hidden="true" /></Link>
       </div>

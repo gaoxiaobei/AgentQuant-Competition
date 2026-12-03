@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { CalendarClock, ChartNoAxesCombined, ChevronRight, ClipboardCheck, Database, FileText, Flag, Layers3, ListChecks, LogIn, Menu, NotebookPen, Settings2, Trophy, Upload, UsersRound, X } from 'lucide-react'
+import { CalendarClock, Activity, ChartNoAxesCombined, ChevronRight, ClipboardCheck, Database, FileText, Flag, Layers3, ListChecks, LogIn, Menu, NotebookPen, Settings2, Trophy, Upload, UsersRound, X } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import { Suspense, useEffect, useLayoutEffect, useRef } from 'react'
 import { Link, NavLink, Outlet, useLocation } from 'react-router-dom'
@@ -11,7 +11,7 @@ const publicPages: Item[] = [['/competition', '赛事总览', CalendarClock], ['
 const workspace: Item = ['/', '策略验证', ChartNoAxesCombined]
 const team: Item = ['/team', '我的队伍', UsersRound]
 const competitor: Item[] = [['/submissions/upload', '上传策略', Upload], ['/final-submission', '最终提交', Flag], ['/reports', '我的报告', FileText]]
-const staff: Item[] = [['/admin/competition', '赛事配置', Settings2], ['/admin/official-runs', '正式批次', Layers3], ['/admin/reports', '报告与分配', ListChecks], ['/admin/leaderboards', '榜单发布', ClipboardCheck]]
+const staff: Item[] = [['/admin/competition', '赛事配置', Settings2], ['/admin/official-runs', '正式批次', Layers3], ['/admin/reports', '报告与分配', ListChecks], ['/admin/leaderboards', '榜单发布', ClipboardCheck], ['/admin/operations', '运行监控', Activity]]
 const review: Item = ['/reviews', '我的评审', NotebookPen]
 
 function Brand() {

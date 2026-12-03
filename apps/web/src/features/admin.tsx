@@ -1,4 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { ReportAttachments } from './reports'
+import { Configuration } from './configuration'
 import { useRef, useState } from 'react'
 import { Link, useNavigate, useOutletContext, useParams } from 'react-router-dom'
 import { api, ApiError } from '../api'
@@ -12,36 +14,20 @@ export function AdminCompetition() {
   const { csrf_token } = useOutletContext<Identity>()
   const competition = useCompetition()
   const client = useQueryClient()
-  const [deadline, setDeadline] = useState('')
-  const [official, setOfficial] = useState('')
-  const [limit, setLimit] = useState('20')
-  const [weight, setWeight] = useState('')
   const refresh = () => client.invalidateQueries({ queryKey: competitionQuery.queryKey })
-  const configure = useMutation({
-    mutationFn: () => api.configure({
-      validation_deadline: deadline + ':00+08:00', official_ready_at: official + ':00+08:00',
-      daily_validation_limit: Number(limit), quant_weight_bps: Math.round(Number(weight) * 100),
-    }, csrf_token),
-    onSettled: refresh,
-  })
   const freeze = useMutation({ mutationFn: () => api.freeze(csrf_token), onSettled: refresh })
   const phase = competition.state?.phase
   return (
     <>
-      <header className="page-heading"><h1>赛事配置与封榜</h1><CompetitionStatus competition={competition} /></header>
+      <header className="page-heading"><h1>赛事配置与冻结</h1></header><CompetitionStatus competition={competition} />
       <section className="panel submission-form">
-        <AdminLinks />
-        {phase === 'unconfigured' && <form className="submission-form" onSubmit={event => {
-          event.preventDefault()
-          if (!configure.isPending) configure.mutate()
-        }}>
-          <label>验证截止（北京时间）<input type="datetime-local" required value={deadline} onChange={e => setDeadline(e.target.value)} /></label>
-          <label>正式数据就绪（北京时间）<input type="datetime-local" required value={official} onChange={e => setOfficial(e.target.value)} /></label>
-          <label>每队每日验证上限<input type="number" required min={1} max={1000} value={limit} onChange={e => setLimit(e.target.value)} /></label>
-          <label>量化权重（%）<input type="number" required min={0.01} max={99.99} step={0.01} value={weight} onChange={e => setWeight(e.target.value)} /></label>
-          <button className="button primary" disabled={configure.isPending}>保存赛事配置</button>
-        </form>}
-        {configure.isError && <Feedback error={configure.error} />}
+        {competition.state?.settings && <><h2>生效配置</h2><dl className="metadata">
+          <div><dt>正式数据</dt><dd>{competition.state.settings.official_dataset_id}</dd></div>
+          <div><dt>规则版本</dt><dd>{competition.state.rules_version}</dd></div>
+          <div><dt>量化权重</dt><dd>{competition.state.settings.quant_weight_bps / 100}%</dd></div>
+          <div><dt>最大执行尝试</dt><dd>{competition.state.settings.max_worker_attempts}</dd></div>
+        </dl></>}
+        {phase === 'unconfigured' && <Configuration csrf={csrf_token} refresh={refresh} />}
         {phase && phase !== 'validation' && phase !== 'unconfigured' && !competition.query.isError && (
           <button className="button primary" disabled={freeze.isPending} onClick={() => {
             const message = phase === 'awaiting_freeze' ? '确认冻结各队最终选择？' : '确认重新读取原冻结摘要？'
@@ -55,14 +41,6 @@ export function AdminCompetition() {
   )
 }
 
-function AdminLinks() {
-  return <nav className="row-actions" aria-label="赛务导航">
-    <Link className="text-link" to="/admin/competition">赛事配置</Link>
-    <Link className="text-link" to="/admin/official-runs">正式批次</Link>
-    <Link className="text-link" to="/admin/reports">报告与分配</Link>
-    <Link className="text-link" to="/admin/leaderboards">榜单预览</Link>
-  </nav>
-}
 
 export function OfficialBatches() {
   const { csrf_token } = useOutletContext<Identity>()
@@ -74,7 +52,7 @@ export function OfficialBatches() {
   })
   return (
     <>
-      <header className="page-heading"><h1>正式批次</h1><AdminLinks /></header>
+      <header className="page-heading"><h1>正式批次</h1></header>
       <section className="panel submission-form">
         <form className="submission-form" onSubmit={event => {
           event.preventDefault()
@@ -116,14 +94,20 @@ export function OfficialBatch() {
     mutationFn: ({ runId, reason, failed }: { runId: string; reason: string; failed: boolean }) =>
       api.excludeRun(runId, { reason, status: failed ? 'OFFICIAL_RUN_FAILED' : 'REPORT_MISSING' }, csrf_token),
   })
+  const navigate = useNavigate()
+  const correction = useMutation({
+    mutationFn: (data: { dataset_id: string; reason: string }) => api.correctBatch({ ...data, supersedes: batchId }, csrf_token),
+    onSuccess: value => navigate('/admin/official-runs/' + value.id),
+  })
   const runs = batch.data?.runs ?? []
   return (
     <>
-      <header className="page-heading"><h1>正式批次详情</h1><AdminLinks /></header>
+      <header className="page-heading"><h1>正式批次详情</h1></header>
       {batch.isPending && <Loading>正在读取正式批次…</Loading>}
       {batch.isError && <Feedback error={batch.error} retry={() => void batch.refetch()} />}
       {batch.data && <section className="panel">
         <h2>批次与任务</h2>
+        {batch.data.supersedes && <p>修订自 <Link className="text-link" to={'/admin/official-runs/' + batch.data.supersedes}>{batch.data.supersedes}</Link> · {batch.data.reason}</p>}
         <p><code>{batch.data.id}</code> · {batch.data.dataset_id}</p>
         <p><code>{batch.data.dataset_sha256}</code></p>
         {retry.error && <Feedback error={retry.error} />}
@@ -155,6 +139,16 @@ export function OfficialBatch() {
             })}</tbody>
           </table>
         </div>
+        <details><summary>修订正式数据</summary><form className="submission-form" onSubmit={e => {
+          e.preventDefault()
+          const form = new FormData(e.currentTarget)
+          const dataset_id = String(form.get('dataset')).trim()
+          const reason = String(form.get('reason')).trim()
+          if (dataset_id && reason && window.confirm('为该批次创建正式数据修订？')) correction.mutate({ dataset_id, reason })
+        }}>
+          <label>新正式数据版本<input name="dataset" required /></label><label>修订原因<input name="reason" required maxLength={500} /></label>
+          <button className="button" disabled={correction.isPending}>创建修订批次</button>
+          {correction.error && <Feedback error={correction.error} />}</form></details>
         {retry.error && retry.variables && <button className="button secondary" onClick={() => {
           if (retry.variables) retry.mutate(retry.variables)
         }}>核实原重跑请求</button>}
@@ -179,7 +173,7 @@ export function AdminReports() {
   const assign = useMutation({ mutationFn: () => api.assignReview({ report_id: reportId, reviewer_id: reviewerId.trim() }, csrf_token) })
   return (
     <>
-      <header className="page-heading"><h1>报告与评委分配</h1><AdminLinks /></header>
+      <header className="page-heading"><h1>报告与评委分配</h1></header>
       <section className="panel">
         {reports.isPending && <Loading>正在读取报告…</Loading>}
         {reports.error && <Feedback error={reports.error} retry={() => void reports.refetch()} />}
@@ -193,7 +187,7 @@ export function AdminReports() {
             <option value="">选择报告</option>
             {reports.data?.map(item => <option key={item.id} value={item.id}>{item.title} · v{item.version} · {item.team_id}</option>)}
           </select></label>
-          {report && <div className="report-content">{report.body}</div>}
+          {report && <><div className="report-content">{report.body}</div><ReportAttachments ids={report.attachment_ids} csrf={csrf_token} /></>}
           <label>评委 ID<input required value={reviewerId} onChange={event => setReviewerId(event.target.value)} /></label>
           <button className="button primary" disabled={!report || !competition.state || competition.state.phase === 'published' || assign.isPending}>分配评委</button>
           {assign.error && <Feedback error={assign.error} />}
@@ -211,7 +205,7 @@ const blockers: Record<string, { to: string; label: string }> = {
 }
 
 export function AdminLeaderboards() {
-  const { csrf_token } = useOutletContext<Identity>()
+  const { id, csrf_token } = useOutletContext<Identity>()
   const [snapshot, setSnapshot] = useState<Leaderboard>()
   const [stale, setStale] = useState(false)
   const confirmed = useRef<HTMLDialogElement>(null)
@@ -225,9 +219,9 @@ export function AdminLeaderboards() {
     mutationFn: async (recover: boolean) => {
       const id = snapshot!.id
       if (recover) {
-        try { return await api.leaderboard() }
+        try { return await api.publishedVersion(id) }
         catch (error) {
-          if (!(error instanceof ApiError && error.code === 'LEADERBOARD_UNPUBLISHED')) throw error
+          if (!(error instanceof ApiError && error.code === 'LEADERBOARD_NOT_FOUND')) throw error
         }
       }
       return api.publishLeaderboard(id, csrf_token)
@@ -240,12 +234,14 @@ export function AdminLeaderboards() {
       }
     },
   })
+  const evidence = useQuery({ queryKey: ['admin', id, 'leaderboard-evidence', snapshot?.id],
+    queryFn: ({ signal }) => api.evidence(snapshot!.id, signal), enabled: !!snapshot })
   const error = publish.error ?? preview.error
   const redirect = error instanceof ApiError && error.code ? blockers[error.code] : undefined
   const published = !!snapshot?.published_at || competition.state?.phase === 'published'
   return (
     <>
-      <header className="page-heading"><h1>榜单预览与发布</h1><AdminLinks /></header>
+      <header className="page-heading"><h1>榜单预览与发布</h1></header>
       <section className="panel">
         {published && <Link to="/leaderboard" className="text-link">查看已发布榜单</Link>}
         {!published && <button className="button secondary" disabled={preview.isPending || publish.isPending}
@@ -253,7 +249,10 @@ export function AdminLeaderboards() {
         {error && <Feedback error={error} />}
         {redirect && <Link to={redirect.to} className="text-link">{redirect.label}</Link>}
         {stale && <p role="status">请处理阻塞后重新生成并确认预览。</p>}
-        {snapshot && <LeaderboardTable snapshot={snapshot} />}
+        {snapshot && <><LeaderboardTable snapshot={snapshot} /><details><summary>榜单来源</summary>
+          {evidence.error && <Feedback error={evidence.error} retry={() => void evidence.refetch()} />}
+          {evidence.data && <><p>来源指纹 <code>{evidence.data.fingerprint}</code></p><p>规则 {evidence.data.scoring_rules.version}</p>
+            <ul>{evidence.data.source_refs.map(ref => <li key={ref}><code>{ref}</code></li>)}</ul></>}</details></>}
         {!!snapshot && !published && <button ref={opener} className="button primary" disabled={stale || preview.isPending}
           onClick={() => confirmed.current?.showModal()}>确认发布</button>}
       </section>
@@ -284,17 +283,18 @@ export function LeaderboardTable({ snapshot }: { snapshot: Leaderboard }) {
 }
 
 export function PublicLeaderboard() {
+  const { boardId } = useParams()
   const board = useQuery({
-    queryKey: ['public', 'track-2', 'leaderboard'],
+    queryKey: ['public', 'track-2', 'leaderboard', boardId ?? 'latest'],
     queryFn: async ({ signal }) => {
-      try { return await api.leaderboard(signal) }
+      try { return boardId ? await api.publishedVersion(boardId, signal) : await api.leaderboard(signal) }
       catch (error) {
         if (error instanceof ApiError && error.code === 'LEADERBOARD_UNPUBLISHED') return null
         throw error
       }
     },
     staleTime: 30_000,
-    refetchInterval: ({ state }) => state.data === null && !state.error ? 60_000 : false,
+    refetchInterval: ({ state }) => !boardId && !state.error ? 60_000 : false,
   })
   return <>
     <header className="page-heading"><h1>正式榜单</h1></header>
@@ -302,7 +302,7 @@ export function PublicLeaderboard() {
       {board.isPending && <Loading>正在读取榜单…</Loading>}
       {board.error && <Feedback error={board.error} retry={() => void board.refetch()} />}
       {board.data === null && <p className="empty">榜单尚未发布。</p>}
-      {board.data && <LeaderboardTable snapshot={board.data} />}
+      {board.data && <><LeaderboardTable snapshot={board.data} /><Link className="text-link" to={boardId ? '/leaderboard' : '/leaderboard/' + board.data.id}>{boardId ? '查看最新榜单' : '本次发布的固定链接'}</Link></>}
     </section>
   </>
 }

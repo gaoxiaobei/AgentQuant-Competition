@@ -137,6 +137,6 @@ export function validationReturnTo(state: unknown) {
   if (typeof state !== 'object' || !state || !('returnTo' in state)) return
   const route = state.returnTo
   if (typeof route === 'string' && (['/', '/final-submission', '/submissions/upload', '/reports', '/reviews',
-    '/admin/competition', '/admin/official-runs', '/admin/reports', '/admin/leaderboards'].includes(route)
+    '/admin/operations', '/admin/competition', '/admin/official-runs', '/admin/reports', '/admin/leaderboards'].includes(route)
     || /^\/(runs|reviews|admin\/official-runs)\/[\w-]+$/.test(route))) return route
 }

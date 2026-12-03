@@ -105,6 +105,17 @@ export const api = {
   },
   completeUpload: (id: string, key: string, csrf: string) =>
     json<Upload>(`/uploads/${encodeURIComponent(id)}/complete`, post(undefined, csrf, { 'Idempotency-Key': key })),
+  transferCaptain: (team: string, member_id: string, csrf: string) =>
+    json<Team>('/teams/' + encodeURIComponent(team) + '/captain', post({ member_id }, csrf, undefined, 'PUT')),
+  attachReport: (file: File, csrf: string) => json<Schema['ReportAttachment']>('/report-attachments?' + new URLSearchParams({ name: file.name }), {
+    method: 'POST', headers: { 'Content-Type': 'application/octet-stream', 'X-CSRF-Token': csrf }, body: file,
+  }),
+  correctBatch: (body: Schema['CorrectionInput'], csrf: string) => json<Schema['OfficialBatch']>('/admin/official-runs/corrections', post(body, csrf)),
+  publishedVersion: (id: string, signal?: AbortSignal) => json<Leaderboard>(competitionPath + '/leaderboards/' + encodeURIComponent(id), { signal }),
+  evidence: (id: string, signal: AbortSignal) => json<Schema['LeaderboardEvidence']>('/admin/leaderboards/' + encodeURIComponent(id) + '/evidence', { signal }),
+  operations: (signal: AbortSignal) => json<Schema['OperationsStatus']>('/admin/operations', { signal }),
+  audit: (after: number, signal: AbortSignal) => json<Schema['AuditEvent'][]>('/admin/audit-events?limit=20&after_id=' + after, { signal }),
+  invite: (role: Schema['RegistrationInvite']['role'], csrf: string) => json<Schema['IssuedInvite']>('/admin/invites', post({ role }, csrf)),
   configure: (body: CompetitionSettings, csrf: string) =>
     json<Competition>(`/admin${competitionPath}`, post(body, csrf, undefined, 'PUT')),
   freeze: (csrf: string) => json<Schema['FreezeSummary']>(`/admin${competitionPath}/freeze`, post(undefined, csrf)),

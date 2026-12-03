@@ -22,6 +22,7 @@ const FinalSubmission = lazy(() => import('./features/final-submission'))
 const StrategyUpload = lazy(() => import('./features/upload'))
 const Reports = lazy(() => import('./features/reports').then(module => ({ default: module.Reports })))
 const Reviews = lazy(() => import('./features/reports').then(module => ({ default: module.Reviews })))
+const Operations = lazy(() => import('./features/operations').then(module => ({ default: module.Operations })))
 const AdminCompetition = lazy(() => import('./features/admin').then(module => ({ default: module.AdminCompetition })))
 const OfficialBatches = lazy(() => import('./features/admin').then(module => ({ default: module.OfficialBatches })))
 const OfficialBatch = lazy(() => import('./features/admin').then(module => ({ default: module.OfficialBatch })))
@@ -61,6 +62,7 @@ createRoot(document.getElementById('root')!).render(
             <Route path="reports" element={<Reports />} />
           </Route>
           <Route element={<RoleGate role="organizer" />}>
+            <Route path="admin/operations" element={<Operations />} />
             <Route path="admin/competition" element={<AdminCompetition />} />
             <Route path="admin/official-runs" element={<OfficialBatches />} />
             <Route path="admin/official-runs/:batchId" element={<OfficialBatch />} />
@@ -72,6 +74,7 @@ createRoot(document.getElementById('root')!).render(
             <Route path="reviews/:assignmentId" element={<Reviews />} />
           </Route>
           <Route path="competition" element={<CompetitionPage />} />
+          <Route path="leaderboard/:boardId" element={<PublicLeaderboard />} />
           <Route path="leaderboard" element={<PublicLeaderboard />} />
           <Route path="data" element={<CatalogPage />} />
           <Route path="login" element={<LoginPage />} />

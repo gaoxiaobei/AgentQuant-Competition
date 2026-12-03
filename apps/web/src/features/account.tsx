@@ -5,7 +5,7 @@ import type { FormEvent } from 'react'
 import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom'
 import { api } from '../api'
 import type { Identity, Login, Register } from '../api'
-import { announceSessionChange, sessionQuery, setSession } from '../session'
+import { announceSessionChange, homeFor, sessionQuery, setSession } from '../session'
 import { Feedback, Loading } from '../ui'
 
 export function LoginPage() {
@@ -17,10 +17,10 @@ export function LoginPage() {
   const returnTo = validationReturnTo(location.state)
 
   function destination(identity: Identity) {
-    if (identity.role === 'organizer') return returnTo?.startsWith('/admin/') ? returnTo : '/admin/competition'
-    if (identity.role === 'reviewer') return returnTo?.startsWith('/reviews') ? returnTo : '/reviews'
-    if (!identity.team_id) return '/team'
-    return returnTo ?? '/'
+    if (identity.role === 'organizer' && returnTo?.startsWith('/admin/')) return returnTo
+    if (identity.role === 'reviewer' && returnTo?.startsWith('/reviews')) return returnTo
+    if (identity.role === 'participant' && identity.team_id && returnTo && !/^\/(admin|reviews)(\/|$)/.test(returnTo)) return returnTo
+    return homeFor(identity)
   }
 
   const login = useMutation({
@@ -90,7 +90,7 @@ export function RegisterPage() {
 
   if (session.isPending) return <Loading>{t("正在读取会话…")}</Loading>
   if (session.isError) return <Feedback error={session.error} retry={() => void session.refetch()} />
-  if (session.data.kind === 'authenticated') return <Navigate to="/team" replace />
+  if (session.data.kind === 'authenticated') return <Navigate to={homeFor(session.data.identity)} replace />
 
   return (
     <>

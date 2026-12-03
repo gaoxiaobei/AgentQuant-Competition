@@ -1,8 +1,24 @@
 import { useLanguage, translate } from '../i18n'
 import { useMutation } from '@tanstack/react-query'
+import { useState } from 'react'
+import { formatTime } from '../format'
 import { api } from '../api'
 import type { Schema } from '../api'
 import { Feedback } from '../ui'
+
+export function RegistrationInvites({ csrf }: { csrf: string }) {
+  const { t } = useLanguage()
+  const [role, setRole] = useState<Schema['RegistrationInvite']['role']>('participant')
+  const invite = useMutation({ mutationFn: () => api.invite(role, csrf), gcTime: 0 })
+  return <details className="panel invite-settings"><summary>{t("注册邀请码")}</summary>
+    <div className="submission-form">
+      <label>{t("账号角色")}<select value={role} onChange={e => { setRole(e.target.value as typeof role); invite.reset() }} disabled={invite.isPending}>
+        <option value="participant">{t("选手")}</option><option value="reviewer">{t("评委")}</option><option value="organizer">{t("组织者")}</option></select></label>
+      <button className="button secondary" disabled={invite.isPending} onClick={() => invite.mutate()}>{t("签发邀请码")}</button>
+      {invite.error && <Feedback error={invite.error} />}{invite.data && <p role="status"><code>{invite.data.invite_code}</code><br />{t("有效至")} {formatTime(invite.data.expires_at)}</p>}
+    </div>
+  </details>
+}
 
 function optionalJson<T>(data: FormData, key: string): T | undefined {
   const text = String(data.get(key) ?? '').trim()

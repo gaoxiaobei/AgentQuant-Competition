@@ -37,9 +37,58 @@ for (const [role, pages] of Object.entries(groups)) {
       await page.goto(path)
       await expect(page.getByRole('heading', { name: heading, exact: true })).toBeVisible()
       await expect(page.getByText(/正在读取|正在打开/)).toHaveCount(0)
+      if (role !== 'anonymous') {
+        await expect(page.locator('.topbar').getByText('lin', { exact: true })).toBeHidden()
+        await expect(page.getByRole('button', { name: '账号', exact: true })).toBeVisible()
+      }
+      if (role === 'organizer' || role === 'reviewer') {
+        await expect(page.locator('.rail a[href="/team"], .nav-drawer a[href="/team"]')).toHaveCount(0)
+      }
+      if (path === '/reports') await expect(page.getByLabel('正文')).toHaveCount(0)
+      if (path === '/admin/operations') await expect(page.getByText('注册邀请码')).toHaveCount(0)
+      if (path === '/admin/competition') await expect(page.getByText('注册邀请码')).toBeVisible()
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), path).toBe(true)
       await page.screenshot({ path: info.outputPath(path.slice(1).replaceAll('/', '-') + '.png') })
     }
     expect(errors).toEqual([])
   })
 }
+
+test('评委从队伍旧链接返回本人评审，可用键盘打开账号并退出', async ({ page }) => {
+  let authenticated = true
+  await page.route('**/api/v1/me', r => authenticated
+    ? r.fulfill({ json: { role: 'reviewer', id: 'reviewer-id', username: 'reviewer-account', csrf_token: 'test', team_id: null } })
+    : r.fulfill({ status: 401, json: { code: 'LOGIN_REQUIRED' } }))
+  await page.route('**/reviews/assignments', r => r.fulfill({ json: [] }))
+  await page.route('**/auth/logout', r => {
+    expect(r.request().headers()['x-csrf-token']).toBe('test')
+    authenticated = false
+    return r.fulfill({ status: 204 })
+  })
+  await page.goto('/team')
+  await expect(page).toHaveURL(/\/reviews$/)
+  await expect(page.getByText('暂无评审任务。')).toBeVisible()
+  const account = page.getByRole('button', { name: '账号', exact: true })
+  await account.press('Enter')
+  await expect(page.getByText('reviewer-account', { exact: true })).toBeVisible()
+  await expect(page.getByText('reviewer-id', { exact: true })).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(account).toBeFocused()
+  await account.press('Enter')
+  await page.keyboard.press('Tab')
+  await expect(page.getByRole('button', { name: '退出登录' })).toBeFocused()
+  await page.keyboard.press('Enter')
+  await expect(page.getByRole('heading', { name: '账号登录', exact: true })).toBeVisible()
+})
+
+test('普通队员读取生效版本，页面不提供确认控件', async ({ page }) => {
+  await page.route('**/api/v1/me', r => r.fulfill({ json: { role: 'participant', id: 'member', username: 'member', team_id: 'team', captain: false, csrf_token: 'test' } }))
+  await page.route('**/competitions/track-2', r => r.fulfill({ json: { phase: 'unconfigured', server_time: date, settings: null } }))
+  await page.route('**/final-selection', r => r.fulfill({ json: { submission_id: 'stored-version', revision: 1 } }))
+  await page.route('**/api/v1/submissions', r => r.fulfill({ json: [] }))
+  await page.goto('/final-submission')
+  await expect(page.getByText('stored-version')).toBeVisible()
+  await expect(page.getByText('由队长确认最终版本。')).toBeVisible()
+  await expect(page.getByRole('button', { name: '确认最终版本' })).toHaveCount(0)
+  await expect(page.getByLabel('提交版本')).toHaveCount(0)
+})

@@ -1,6 +1,4 @@
 import { useLanguage } from '../i18n'
-import { Link } from 'react-router-dom'
-import { ArrowUpRight } from 'lucide-react'
 import { CompetitionStatus, useCompetition } from './competition-status'
 import { formatTime } from '../format'
 
@@ -21,7 +19,7 @@ export function CompetitionPage() {
       <section className="panel"><h2>{t("评测规则")}</h2><dl className="metadata">
         <div><dt>{t("规则版本")}</dt><dd>{competition.state?.rules_version ?? t("待公布")}</dd></div>
         <div><dt>{t("量化权重")}</dt><dd>{settings ? settings.quant_weight_bps / 100 + '%' : t("待公布")}</dd></div>
-      </dl><Link className="text-link" to="/">{t("进入策略验证")} <ArrowUpRight size={16} /></Link></section>
+      </dl></section>
     </div>
   </>
 }

@@ -66,7 +66,7 @@ export default function FinalSubmission() {
       }
     },
   })
-  const canConfirm = competition.open && captain && csrf && candidate && selection.isSuccess && !selection.isFetching && !save.isPending
+  const canConfirm = competition.open && captain && csrf && candidate && candidate.id !== selection.data?.submission_id && selection.isSuccess && !selection.isFetching && !save.isPending
   const changed = acknowledgedRevision !== undefined && acknowledgedRevision !== revision
 
   return (
@@ -76,17 +76,17 @@ export default function FinalSubmission() {
         <h1>{t("最终提交与回执")}</h1>
       </header>
       <CompetitionStatus competition={competition} />
-      <div className="workspace-grid">
+      <div className={captain && (!cutoff || candidate) ? 'workspace-grid' : 'read-only-selection'}>
       <section className="panel">
         <h2>{t("当前生效版本")}</h2>
         {selection.isPending && <Loading>{t("正在读取最终选择…")}</Loading>}
         {selection.isError && <Feedback error={selection.error} retry={() => void selection.refetch()} />}
         {selection.isSuccess && <p><Version item={current} fallback={selection.data?.submission_id} />{selection.data && <> {t("· 修订")} {revision}</>}</p>}
         {save.isSuccess && <p className="success-message" role="status">{t("最终版本已更新。")}</p>}
+        {!captain && !cutoff && <p className="muted">{t("由队长确认最终版本。")}</p>}
       </section>
-      <section className="panel final-panel">
+      {captain && (!cutoff || candidate) && <section className="panel final-panel">
         <h2>{t("待确认版本")}</h2>
-        {!captain && <p className="muted">{t("由队长确认最终版本。")}</p>}
         {submissions.isError && <Feedback error={submissions.error} retry={() => void submissions.refetch()} />}
         <label htmlFor="final-candidate">{t("提交版本")}</label>
         <select id="final-candidate" value={candidateId} onChange={event => { setCandidate(event.target.value); save.reset() }} disabled={!captain || !competition.open}>
@@ -104,7 +104,7 @@ export default function FinalSubmission() {
             acknowledge(revision)
             dialog.current?.showModal()
           }}>{t("确认最终版本")}</button>
-      </section>
+      </section>}
       </div>
       {cutoff && (
         <section className="panel final-panel">
@@ -120,7 +120,7 @@ export default function FinalSubmission() {
           </dl>}
         </section>
       )}
-      <dialog ref={dialog} aria-labelledby="confirm-final-title" onClose={() => opener.current?.focus()}
+      {captain && <dialog ref={dialog} aria-labelledby="confirm-final-title" onClose={() => opener.current?.focus()}
         onCancel={event => { if (save.isPending) event.preventDefault() }}>
         <h2 id="confirm-final-title">{t("确认最终版本")}</h2>
         <p><Version item={current} fallback={selection.data?.submission_id} /> → <Version item={candidate} /></p>
@@ -137,7 +137,7 @@ export default function FinalSubmission() {
               save.mutate(acknowledgedRevision ?? revision)
             }}>{save.isPending ? t("正在确认…") : changed ? t("核对最新版本") : t("确认写入")}</button>
         </div>
-      </dialog>
+      </dialog>}
     </>
   )
 }

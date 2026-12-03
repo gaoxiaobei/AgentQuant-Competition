@@ -1,7 +1,7 @@
 import { useLanguage } from '../i18n'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { ReportAttachments } from './reports'
-import { Configuration } from './configuration'
+import { Configuration, RegistrationInvites } from './configuration'
 import { useRef, useState } from 'react'
 import { Link, useNavigate, useOutletContext, useParams } from 'react-router-dom'
 import { api, ApiError } from '../api'
@@ -39,6 +39,7 @@ export function AdminCompetition() {
         {freeze.error && <Feedback error={freeze.error} />}
         {freeze.data && <p role="status">{t("冻结")} {freeze.data.entries} {t("支队伍 ·")} {formatTime(freeze.data.frozen_at)}{t("（北京时间）")}</p>}
       </section>
+      <RegistrationInvites csrf={csrf_token} />
     </>
   )
 }
@@ -48,6 +49,9 @@ export function OfficialBatches() {
   const { t } = useLanguage()
   const { csrf_token } = useOutletContext<Identity>()
   const navigate = useNavigate()
+  const competition = useCompetition()
+  const phase = competition.state?.phase
+  const canCreate = !competition.query.isError && (phase === 'official_ready' || phase === 'evaluating' || phase === 'published')
   const [batchId, setBatchId] = useState('')
   const create = useMutation({
     mutationFn: () => api.createOfficialBatch(csrf_token),
@@ -65,9 +69,10 @@ export function OfficialBatches() {
           <button className="button secondary">{t("打开已知批次")}</button>
         </form>
       </section><section className="panel submission-form"><h2>{t("创建或恢复")}</h2>
-        <p className="muted">{t("恢复已有的初始批次。首次执行时，将按冻结记录创建正式任务。")}</p>
-        <button className="button primary" disabled={create.isPending}
-          onClick={() => { if (window.confirm(t("取回已有批次。若没有批次且条件满足，此操作会立即创建一个正式批次。"))) create.mutate() }}> {t("创建或恢复正式批次")} </button>
+        {competition.query.isError && <Feedback error={competition.query.error} retry={() => void competition.query.refetch()} />}
+        {phase && <p className="muted">{canCreate ? t("恢复已有的初始批次。首次执行时，将按冻结记录创建正式任务。") : t("冻结完成且正式数据就绪后可创建批次。")}</p>}
+        {canCreate && <button className="button primary" disabled={create.isPending}
+          onClick={() => { if (window.confirm(t("取回已有批次。若没有批次且条件满足，此操作会立即创建一个正式批次。"))) create.mutate() }}> {t("创建或恢复正式批次")} </button>}
         {create.error && <Feedback error={create.error} />}
       </section></div>
     </>
@@ -183,7 +188,7 @@ export function AdminReports() {
         {reports.isPending && <Loading>{t("正在读取报告…")}</Loading>}
         {reports.error && <Feedback error={reports.error} retry={() => void reports.refetch()} />}
         {reports.data?.length === 0 && <p className="empty">{t("暂无报告。")}</p>}
-        <form className="submission-form" onSubmit={event => {
+        {!!reports.data?.length && <form className="submission-form" onSubmit={event => {
           event.preventDefault()
           if (report && competition.state && competition.state.phase !== 'published' && !assign.isPending
             && window.confirm(t("分配「{0}」v{1} 给评委 {2}？", report.title, report.version, reviewerId.trim()))) assign.mutate()
@@ -193,11 +198,13 @@ export function AdminReports() {
             {reports.data?.map(item => <option key={item.id} value={item.id}>{item.title} · v{item.version} · {item.team_id}</option>)}
           </select></label>
           {report && <><div className="report-content">{report.body}</div><ReportAttachments ids={report.attachment_ids} csrf={csrf_token} /></>}
-          <label>{t("评委 ID")}<input required value={reviewerId} onChange={event => setReviewerId(event.target.value)} /></label>
-          <button className="button primary" disabled={!report || !competition.state || competition.state.phase === 'published' || assign.isPending}>{t("分配评委")}</button>
+          {report && competition.state && competition.state.phase !== 'published' && !competition.query.isError && <>
+            <label>{t("评委 ID")}<input required value={reviewerId} onChange={event => setReviewerId(event.target.value)} /></label>
+            <button className="button primary" disabled={!reviewerId.trim() || assign.isPending}>{t("分配评委")}</button>
+          </>}
           {assign.error && <Feedback error={assign.error} />}
           {assign.data && <p role="status">{t("分配已确认 ·")} <code>{assign.data.id}</code></p>}
-        </form>
+        </form>}
       </section>
     </>
   )
@@ -245,13 +252,15 @@ export function AdminLeaderboards() {
   const error = publish.error ?? preview.error
   const redirect = error instanceof ApiError && error.code ? blockers[error.code] : undefined
   const published = !!snapshot?.published_at || competition.state?.phase === 'published'
+  const canPreview = !published && competition.state?.phase === 'evaluating' && !competition.query.isError
   return (
     <>
       <header className="page-heading"><h1>{t("榜单预览与发布")}</h1></header>
       <section className="panel">
         {published && <Link to="/leaderboard" className="text-link">{t("查看已发布榜单")}</Link>}
-        {!snapshot && !published && <div className="panel-heading"><div><h2>{t("待生成预览")}</h2><p>{t("按各队最新报告、评审和正式尝试生成排名。")}</p></div></div>}
-        {!published && <button className="button secondary" disabled={preview.isPending || publish.isPending}
+        {competition.query.isError && <Feedback error={competition.query.error} retry={() => void competition.query.refetch()} />}
+        {!snapshot && !published && competition.state && <div className="panel-heading"><div><h2>{t("待生成预览")}</h2><p>{canPreview ? t("按各队最新报告、评审和正式尝试生成排名。") : t("正式批次创建后可生成榜单预览。")}</p></div></div>}
+        {canPreview && <button className="button secondary" disabled={preview.isPending || publish.isPending}
           onClick={() => { publish.reset(); preview.mutate() }}>{snapshot ? t("重新生成预览") : t("生成预览")}</button>}
         {error && <Feedback error={error} />}
         {redirect && <Link to={redirect.to} className="text-link">{t(redirect.label)}</Link>}

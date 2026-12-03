@@ -131,6 +131,8 @@ export function Workspace() {
   const recoverable = selected && dataset && readLocal(validationStorageKey(scope, `request.${selected.id}.${dataset}`))
   const mayRun = selected && dataset && (competition.open || uncertain || recoverable) && !start.isPending
   const quota = start.error instanceof ApiError && start.error.code === 'VALIDATION_LIMIT'
+  const hasVersions = !!selected || !!submissions.data?.length || page > 0
+  const uploadPending = !!csrf && !!readLocal(validationStorageKey(scope, 'zip-registration'))
 
   return (
     <>
@@ -139,8 +141,8 @@ export function Workspace() {
         {scope === 'demo' && <CompetitionStatus competition={competition} demo />}
       </header>
       {scope !== 'demo' && <CompetitionStatus competition={competition} />}
-      <div className="verification-grid">
-        <section className="panel current-validation">
+      <div className={hasVersions ? 'verification-grid' : 'workspace-start'}>
+        {hasVersions && <section className="panel current-validation">
           <div className="panel-heading"><SlidersHorizontal size={18} aria-hidden="true" /><h2>{t("本次验证")}</h2></div>
           <div className="current-version" aria-live="polite">
             <FileCode size={19} aria-hidden="true" />
@@ -168,24 +170,21 @@ export function Workspace() {
             }}>
             <Play size={16} aria-hidden="true" />{start.isPending ? t("正在发起…") : uncertain || recoverable ? t("核实或重试") : t("发起验证")}
           </button>
-          {csrf && <div className="validation-links">
-            <Link to="/final-submission" className="text-link">{t("最终提交与回执")} <ArrowUpRight size={14} aria-hidden="true" /></Link>
-          </div>}
-        </section>
+        </section>}
 
         <section className="panel history-panel">
           <div className="history-head">
             <h2 id="history-title">{t("提交历史")}</h2>
             <div className="submission-actions">
-              <Link className="button upload-action" to={csrf ? '/submissions/upload' : '/login'}
+              {(competition.open || uploadPending) && <Link className="button upload-action" to={csrf ? '/submissions/upload' : '/login'}
                 state={csrf ? undefined : { returnTo: '/submissions/upload' }}>
-                <Upload size={16} aria-hidden="true" />{csrf ? t("上传策略 ZIP") : t("登录上传 ZIP")}
-              </Link>
-              <button type="button" ref={baselineButton} className="button secondary" aria-expanded={editing}
+                <Upload size={16} aria-hidden="true" />{uploadPending ? t('继续上传') : csrf ? t("上传策略 ZIP") : t("登录上传 ZIP")}
+              </Link>}
+              {(competition.open || editing) && <button type="button" ref={baselineButton} className="button secondary" aria-expanded={editing}
                 aria-controls="baseline-form" disabled={!competition.open || save.isPending}
                 onClick={() => { setEditing(!editing); save.reset() }}>
                 <Plus size={16} aria-hidden="true" />{t("使用内置策略")}
-              </button>
+              </button>}
             </div>
           </div>
           {editing && <form id="baseline-form" className="submission-form baseline-form" onSubmit={event => {
@@ -210,6 +209,7 @@ export function Workspace() {
           {submissions.data?.length === 0 && <div className="empty history-empty">
             <FolderOpen size={24} aria-hidden="true" />
             <strong>{page ? t("没有更多提交") : t("暂无提交")}</strong>
+            {!page && competition.open && <span>{csrf ? t('上传策略包或保存内置策略后，即可选择版本进行验证。') : t('保存内置策略即可开始演示验证。')}</span>}
           </div>}
           {!!submissions.data?.length && (
             <ul className="submission-list" aria-labelledby="history-title">

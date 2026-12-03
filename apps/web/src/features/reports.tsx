@@ -50,8 +50,10 @@ export function Reports() {
       <h2>{t("提交新版本")}</h2>
       {competition.query.isError && <Feedback error={competition.query.error} retry={() => void competition.query.refetch()} />}
       {receipt.isError && <Feedback error={receipt.error} retry={() => void receipt.refetch()} />}
-      {!canSubmit && <p className="muted">{phase === 'published' ? t("榜单已发布，报告已锁定。") : closed ? t("报告窗口已截止。") : t("取得冻结回执后可提交。")} <Link to="/final-submission">{t("查看回执")}</Link></p>}
-      <form className="submission-form" onSubmit={event => {
+      {competition.query.isPending || (frozen && receipt.isPending) ? <Loading>{t("正在读取提交条件…")}</Loading> :
+        !canSubmit && !competition.query.isError && !receipt.isError && <p className="muted">{phase === 'published' ? t("榜单已发布，报告已锁定。") : closed ? t("报告窗口已截止。") : t("取得冻结回执后可提交。")}
+          {frozen && !closed && phase !== 'published' && <Link className="text-link" to="/final-submission"> {t("查看回执")}</Link>}</p>}
+      {(canSubmit || title || body || attachments.length > 0) && <form className="submission-form" onSubmit={event => {
         event.preventDefault()
         if (canSubmit && title.trim() && body.trim() && !save.isPending && !attach.isPending
           && (!save.error || window.confirm(t("请先核对历史。确认提交一个新版本？")))) save.mutate()
@@ -66,7 +68,7 @@ export function Reports() {
         {save.error && <Feedback error={save.error} />}
         {save.data && <p role="status">{t("报告 v")}{save.data.version} {t("已保存。")}</p>}
         <button className="button primary" disabled={!canSubmit || !title.trim() || !body.trim() || attach.isPending || save.isPending}>{t("提交报告")}</button>
-      </form>
+      </form>}
     </section>
     <section className="panel final-panel">
       <h2>{t("报告历史")}</h2>

@@ -1,21 +1,19 @@
 import { useLanguage } from '../i18n'
-import { useMutation, useQuery } from '@tanstack/react-query'
+import { useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
 import { useOutletContext } from 'react-router-dom'
 import { api } from '../api'
-import type { Identity, Schema } from '../api'
+import type { Identity } from '../api'
 import { formatTime } from '../format'
 import { Feedback, Loading } from '../ui'
 
 export function Operations() {
   const { t } = useLanguage()
-  const { id, csrf_token } = useOutletContext<Identity>()
+  const { id } = useOutletContext<Identity>()
   const [cursors, setCursors] = useState([0])
   const cursor = cursors[cursors.length - 1]
   const status = useQuery({ queryKey: ['admin', id, 'operations'], queryFn: ({ signal }) => api.operations(signal), refetchInterval: 15000 })
   const audit = useQuery({ queryKey: ['admin', id, 'audit', cursor], queryFn: ({ signal }) => api.audit(cursor, signal) })
-  const [role, setRole] = useState<Schema['RegistrationInvite']['role']>('participant')
-  const invite = useMutation({ mutationFn: () => api.invite(role, csrf_token), gcTime: 0 })
   const data = status.data
   return <><header className="page-heading"><h1>{t("运行监控")}</h1></header>
     {status.isPending && <Loading>{t("正在读取队列…")}</Loading>}
@@ -27,18 +25,13 @@ export function Operations() {
       {audit.data?.length === 0 && <p className="empty">{t("当前页没有审计记录。")}</p>}
       {audit.data?.map(e => <details key={e.id}><summary>{e.action} · {formatTime(e.created_at)}</summary>
         <dl className="metadata"><div><dt>{t("操作人")}</dt><dd>{e.actor_id}</dd></div><div><dt>{t("资源")}</dt><dd>{e.resource_id}</dd></div></dl><code>{e.detail}</code></details>)}
-      <div className="pagination"><button className="button" disabled={cursors.length === 1} onClick={() => setCursors(cursors.slice(0,-1))}>{t("上一页")}</button>
-        <button className="button" disabled={audit.data?.length !== 20} onClick={() => setCursors([...cursors, audit.data![19].id])}>{t("下一页")}</button></div>
+      {(cursors.length > 1 || audit.data?.length === 20) && <div className="pagination"><button className="button" disabled={cursors.length === 1} onClick={() => setCursors(cursors.slice(0,-1))}>{t("上一页")}</button>
+        <button className="button" disabled={audit.data?.length !== 20} onClick={() => setCursors([...cursors, audit.data![19].id])}>{t("下一页")}</button></div>}
     </section><div className="grid gap-5">
       {data && <section className="panel"><h2>{t("执行环境")}</h2><dl className="metadata">
         <div><dt>{t("在线执行器")}</dt><dd>{data.workers.filter(w => w.online).length} / {data.workers.length}</dd></div>
         <div><dt>{t("最早排队")}</dt><dd>{Math.round(data.oldest_queued_seconds ?? 0)} {t("秒")}</dd></div>
         <div><dt>{t("迟到的数据批次")}</dt><dd>{data.late_data_batches}</dd></div>
         <div><dt>{t("可用存储")}</dt><dd>{(data.database_volume.available_bytes / 2 ** 30).toFixed(1)} GiB</dd></div></dl></section>}
-      <section className="panel submission-form"><h2>{t("注册邀请码")}</h2>
-        <label>{t("账号角色")}<select value={role} onChange={e => { setRole(e.target.value as typeof role); invite.reset() }} disabled={invite.isPending}>
-          <option value="participant">{t("选手")}</option><option value="reviewer">{t("评委")}</option><option value="organizer">{t("组织者")}</option></select></label>
-        <button className="button primary" disabled={invite.isPending} onClick={() => invite.mutate()}>{t("签发邀请码")}</button>
-        {invite.error && <Feedback error={invite.error} />}{invite.data && <p role="status"><code>{invite.data.invite_code}</code><br />{t("有效至")} {formatTime(invite.data.expires_at)}</p>}
-      </section></div></div></>
+    </div></div></>
 }

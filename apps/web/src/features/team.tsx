@@ -1,23 +1,25 @@
 import { useLanguage } from '../i18n'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { ArrowRight, LogOut, UserRound, UsersRound } from 'lucide-react'
+import { ArrowRight, UsersRound } from 'lucide-react'
 import { useState } from 'react'
 import type { FormEvent } from 'react'
-import { Link, useLocation, useNavigate } from 'react-router-dom'
+import { Link, Navigate, useLocation } from 'react-router-dom'
 import { api } from '../api'
 import type { Identity, Team } from '../api'
 import { teamQuery } from '../queries'
-import { announceSessionChange, sessionQuery, setSession } from '../session'
+import { announceSessionChange, homeFor, sessionQuery, setSession } from '../session'
 import { Feedback, Loading } from '../ui'
 import { validationReturnTo } from './account'
-
-const roles: Record<Identity['role'], string> = { participant: '参赛选手', organizer: '组织者', reviewer: '评委' }
 
 export function TeamPage() {
   const { t } = useLanguage()
   const session = useQuery(sessionQuery)
   const location = useLocation()
-  const returnTo = validationReturnTo(location.state)
+  const target = validationReturnTo(location.state)
+  const returnTo = target && !/^\/(admin|reviews)(\/|$)/.test(target) ? target : undefined
+  if (session.data?.kind === 'authenticated' && session.data.identity.role !== 'participant') {
+    return <Navigate to={homeFor(session.data.identity)} replace />
+  }
 
   return (
     <>
@@ -40,18 +42,8 @@ export function TeamPage() {
 }
 
 function AccountTeam({ identity, returnTo }: { identity: Identity; returnTo?: string }) {
-  const { t } = useLanguage()
   const [inviteCode, setInviteCode] = useState('')
   const client = useQueryClient()
-  const navigate = useNavigate()
-  const logout = useMutation({
-    mutationFn: () => api.logout(identity.csrf_token),
-    onSuccess: () => {
-      setSession(client, { kind: 'anonymous' })
-      announceSessionChange()
-      navigate('/login', { replace: true })
-    },
-  })
 
   function showTeam(team: Team, code = '') {
     const current = client.getQueryData(sessionQuery.queryKey)
@@ -65,20 +57,9 @@ function AccountTeam({ identity, returnTo }: { identity: Identity; returnTo?: st
 
   return (
     <div className="team-layout">
-      <section className="panel identity-panel">
-        <div className="panel-heading">
-          <span className="section-icon"><UserRound size={20} /></span>
-          <div><h2>{identity.username}</h2><p>{t(roles[identity.role])}</p></div>
-          <button type="button" className="button secondary logout-button" onClick={() => logout.mutate()} disabled={logout.isPending}>
-            <LogOut size={16} aria-hidden="true" />{logout.isPending ? t("正在退出…") : t("退出登录")}
-          </button>
-        </div>
-        {logout.isError && <Feedback error={logout.error} />}
-        {identity.role !== 'participant' && <p className="muted">{t("参赛选手账号可在此创建或加入队伍。")}</p>}
-      </section>
-      {identity.role === 'participant' && (identity.team_id ? (
+      {identity.team_id ? (
         <TeamDetails identity={identity} onTransfer={showTeam} teamId={identity.team_id} inviteCode={inviteCode} returnTo={returnTo} />
-      ) : <TeamForms csrf={identity.csrf_token} onTeam={showTeam} disabled={logout.isPending} />)}
+      ) : <TeamForms csrf={identity.csrf_token} onTeam={showTeam} />}
     </div>
   )
 }
@@ -120,13 +101,13 @@ function TeamDetails({ identity, onTransfer, teamId, inviteCode, returnTo }: {
       )}
       {transfer.error && <Feedback error={transfer.error} />}
       <div className="identity-actions">
-        <Link className="button primary" to={returnTo ?? '/'}>{t("进入策略验证")} <ArrowRight size={16} aria-hidden="true" /></Link>
+        <Link className="button primary" to={returnTo ?? '/'}>{returnTo && returnTo !== '/' ? t("继续参赛") : t("进入策略验证")} <ArrowRight size={16} aria-hidden="true" /></Link>
       </div>
     </section>
   )
 }
 
-function TeamForms({ csrf, disabled, onTeam }: { csrf: string; disabled: boolean; onTeam: (team: Team, code?: string) => void }) {
+function TeamForms({ csrf, onTeam }: { csrf: string; onTeam: (team: Team, code?: string) => void }) {
   const { t } = useLanguage()
   const create = useMutation({
     mutationFn: (name: string) => api.createTeam({ name }, csrf),
@@ -138,7 +119,7 @@ function TeamForms({ csrf, disabled, onTeam }: { csrf: string; disabled: boolean
     onSuccess: (team) => onTeam(team),
     gcTime: 0,
   })
-  const busy = disabled || create.isPending || join.isPending
+  const busy = create.isPending || join.isPending
 
   function submit(event: FormEvent<HTMLFormElement>, field: string, mutate: (value: string) => void) {
     event.preventDefault()

@@ -1,4 +1,12 @@
 {
+  "账号": "Account",
+  "继续参赛": "Continue",
+  "继续上传": "Resume upload",
+  "上传策略包或保存内置策略后，即可选择版本进行验证。": "Upload a strategy ZIP or save a baseline to validate your first version.",
+  "保存内置策略即可开始演示验证。": "Save a baseline to start a demo run.",
+  "正在读取提交条件…": "Checking submission availability…",
+  "冻结完成且正式数据就绪后可创建批次。": "Batch creation opens after the freeze and the official data release.",
+  "正式批次创建后可生成榜单预览。": "Preview becomes available once an official batch exists.",
   "赛事总览": "Competition overview",
   "数据与工具": "Data & tools",
   "正式榜单": "Leaderboard",

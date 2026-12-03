@@ -1,177 +1,22 @@
-/*
- * AgentQuant UI tokens v1.0
- * Use --aq-* semantic variables in new or migrated styles. Load this file
- * before consumer styles when adopting tokens on a page.
- */
-:root {
-  /* Surfaces and text */
-  --aq-color-canvas: #f2f5f8;
-  --aq-color-surface: #ffffff;
-  --aq-color-surface-subtle: #eaf0f5;
-  --aq-color-surface-hover: #edf4fb;
-  --aq-color-text: #172532;
-  --aq-color-text-muted: #34465a;
-  --aq-color-border: #dce5ef;
-  --aq-color-border-control: #667889;
-  --aq-color-disabled-bg: #edf1f5;
-  --aq-color-disabled-text: #53647a;
-
-  --aq-color-action: #194680;
-  --aq-color-action-hover: #133a6e;
-  --aq-color-action-active: #102d56;
-  --aq-color-on-action: #ffffff;
-  --aq-color-info: #225791;
-  --aq-color-info-bg: #eaf1fb;
-  --aq-color-focus: #1b57aa;
-
-  --aq-color-nav-bg: #14243a;
-  --aq-color-nav-text: #bfcde0;
-  --aq-color-nav-hover: #203650;
-  --aq-color-nav-active-bg: #233b52;
-  --aq-color-nav-active-text: #a5f5e1;
-  --aq-color-nav-focus: #a5f5e1;
-
-  /* Pair each status with a label. Use the matching background on badges. */
-  --aq-color-neutral: #41546d;
-  --aq-color-neutral-bg: #edf2f7;
-  --aq-color-queued: #623900;
-  --aq-color-queued-bg: #fff1d9;
-  --aq-color-running: #24598f;
-  --aq-color-running-bg: #e9f2fd;
-  --aq-color-success: #006a60;
-  --aq-color-success-bg: #e5f5ef;
-  --aq-color-error: #8a302b;
-  --aq-color-error-bg: #fff0ee;
-  --aq-color-danger: #a12626;
-  --aq-color-on-danger: #ffffff;
-
-  /* Signed values retain the sign; buy/sell labels stay explicit. */
-  --aq-color-value-positive: #005441;
-  --aq-color-value-negative: #7d2331;
-  --aq-color-value-flat: var(--aq-color-text-muted);
-  --aq-color-chart-equity: var(--aq-color-value-positive);
-  --aq-color-chart-benchmark: #225791;
-  --aq-color-chart-drawdown: #a12626;
-  --aq-color-chart-grid: #dce5ef;
-  --aq-color-chart-axis: var(--aq-color-text-muted);
-  --aq-chart-line-width: 2px;
-  --aq-chart-height-min: 200px;
-  --aq-chart-height-desktop: 320px;
-
-  /* Typography. Use tabular numerals and right alignment for numeric columns. */
-  --aq-font-ui: Inter, "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
-  --aq-font-mono: "IBM Plex Mono", ui-monospace, monospace;
-  --aq-font-size-caption: 0.8125rem;
-  --aq-font-size-control: 0.875rem;
-  --aq-font-size-body: 1rem;
-  --aq-font-size-section: 1.125rem;
-  --aq-font-size-page: 1.75rem;
-  --aq-font-size-metric: 1.5rem;
-  --aq-font-weight-regular: 400;
-  --aq-font-weight-medium: 500;
-  --aq-font-weight-semibold: 600;
-  --aq-font-weight-bold: 700;
-  --aq-line-height-tight: 1.25;
-  --aq-line-height-body: 1.5;
-  --aq-letter-spacing: 0;
-
-  --aq-space-1: 4px;
-  --aq-space-2: 8px;
-  --aq-space-3: 12px;
-  --aq-space-4: 16px;
-  --aq-space-5: 20px;
-  --aq-space-6: 24px;
-  --aq-space-8: 32px;
-  --aq-space-10: 40px;
-  --aq-space-12: 48px;
-  --aq-radius-control: 6px;
-  --aq-radius-panel: 8px;
-  --aq-radius-pill: 999px;
-  --aq-shadow-overlay: 0 8px 24px rgb(20 36 58 / 14%);
-  --aq-border-width: 1px;
-  --aq-focus-width: 3px;
-  --aq-focus-offset: 2px;
-
-  /* Keep controls stable in pending states. Use min-height for wrapping. */
-  --aq-control-height: 40px;
-  --aq-touch-target: 44px;
-  --aq-table-row-min-height: 40px;
-  --aq-icon-inline: 16px;
-  --aq-icon-control: 20px;
-  --aq-layout-content-max: 1344px;
-  --aq-layout-viewport-min: 320px;
-  --aq-layout-sidebar: 228px;
-  --aq-layout-sidebar-compact: 184px;
-  --aq-layout-gutter: var(--aq-space-8);
-  --aq-layout-section-gap: var(--aq-space-6);
-
-  --aq-z-sticky: 10;
-  --aq-z-menu: 20;
-  --aq-z-modal: 30;
-  --aq-z-skip-link: 40;
-  --aq-motion-fast: 120ms;
-  --aq-motion-normal: 180ms;
-  --aq-motion-easing: ease-out;
-}
-
-:root[data-theme="dark"] {
+[data-theme="dark"] {
   color-scheme: dark;
-  --aq-color-canvas: #101418;
-  --aq-color-surface: #192026;
-  --aq-color-surface-subtle: #232d35;
-  --aq-color-surface-hover: #293744;
-  --aq-color-text: #f0f4f7;
-  --aq-color-text-muted: #c2ced8;
-  --aq-color-border: #3f515e;
-  --aq-color-border-control: #8297a6;
-  --aq-color-disabled-bg: #232d35;
-  --aq-color-disabled-text: #c2ced8;
-  --aq-color-action: #a6c9ff;
-  --aq-color-action-hover: #bfd8ff;
-  --aq-color-action-active: #c9dfff;
-  --aq-color-on-action: #111f32;
-  --aq-color-focus: #a6c9ff;
-  --aq-color-nav-bg: #192026;
-  --aq-color-nav-hover: #232d35;
-  --aq-color-nav-active-bg: #293744;
-  --aq-color-nav-active-text: #a6c9ff;
-  --aq-color-info: #b7d3ff;
-  --aq-color-info-bg: #263543;
-  --aq-color-queued: #f4cb80;
-  --aq-color-queued-bg: #382e23;
-  --aq-color-running: #b7d3ff;
-  --aq-color-running-bg: #263543;
-  --aq-color-success: #71e0bb;
-  --aq-color-success-bg: #203930;
-  --aq-color-error: #ffa6aa;
-  --aq-color-error-bg: #412b30;
-  --aq-color-value-positive: #71e0bb;
-  --aq-color-value-negative: #ffa6aa;
-  --aq-color-chart-grid: #3f515e;
-}
-
-/* CSS media conditions cannot consume var(). Keep these breakpoints here. */
-@media (max-width: 1000px) {
-  :root {
-    --aq-layout-sidebar: var(--aq-layout-sidebar-compact);
-    --aq-layout-gutter: var(--aq-space-6);
-    --aq-font-size-page: 1.5rem;
-  }
-}
-
-@media (max-width: 740px) {
-  :root {
-    --aq-layout-sidebar: 0px;
-    --aq-layout-gutter: var(--aq-space-4);
-    --aq-layout-section-gap: var(--aq-space-4);
-    --aq-control-height: var(--aq-touch-target);
-    --aq-table-row-min-height: var(--aq-touch-target);
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  :root {
-    --aq-motion-fast: 0ms;
-    --aq-motion-normal: 0ms;
-  }
+  --canvas: #09090b;
+  --rail: #18181b;
+  --panel: #101013;
+  --raised: #202025;
+  --edge: #303036;
+  --control: #56565f;
+  --ink: #f5f5f7;
+  --muted: #a8a8b3;
+  --blue: #2863eb;
+  --link: #a2beff;
+  --nav-active: #203c8c;
+  --selected: #16274b;
+  --positive: #63d98b;
+  --negative: #ff9d75;
+  --aq-color-chart-axis: #a8a8b3;
+  --aq-color-chart-grid: #28282d;
+  --aq-color-chart-equity: #4281ff;
+  --aq-color-surface: #101013;
+  --aq-color-text: #f5f5f7;
 }

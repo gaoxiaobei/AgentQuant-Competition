@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40" viewBox="0 0 40 40">
+  <mask id="cut"><rect width="40" height="40" fill="white"/><path d="m23 22 13 13" stroke="black" stroke-width="8"/></mask>
+  <path fill="#f5f5f7" fill-rule="evenodd" mask="url(#cut)" d="M19.9 3.5c.73 0 1.32.37 1.73 1.08l14.3 24.43c.91 1.56-.21 3.49-2.01 3.49H6.08c-1.8 0-2.92-1.93-2.01-3.49L18.17 4.58c.41-.71 1-1.08 1.73-1.08Zm0 8.87L10.98 27.5h17.96Z"/>
+  <path fill="none" stroke="#4e80ff" stroke-width="5" stroke-linecap="round" d="m24 23 12 12"/>
+</svg>

@@ -14,7 +14,10 @@ export type Selection = Schema['Selection']
 export type Upload = Schema['Upload']
 export type Leaderboard = Schema['Leaderboard']
 export type Assignment = Schema['Assignment']
-export type CompetitionSettings = Schema['CompetitionSettings']
+type CompetitionSettingsInput = Schema['CompetitionSettings-Input']
+type DefaultedCompetitionFields = 'max_worker_attempts' | 'official_dataset_id'
+type CompetitionSettings = Omit<CompetitionSettingsInput, DefaultedCompetitionFields>
+  & Partial<Pick<CompetitionSettingsInput, DefaultedCompetitionFields>>
 export const competitionPath = '/competitions/track-2'
 
 export class ApiError extends Error {

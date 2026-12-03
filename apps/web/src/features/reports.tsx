@@ -30,7 +30,7 @@ export function Reports() {
   const [body, setBody] = useState('')
   const canSubmit = !!receipt.data && !receipt.isError && !competition.query.isError && phase !== 'published'
   const save = useMutation({
-    mutationFn: () => api.submitReport({ title: title.trim(), body: body.trim() }, csrf!),
+    mutationFn: () => api.submitReport({ title: title.trim(), body: body.trim(), attachment_ids: [] }, csrf!),
     onSuccess: () => { setTitle(''); setBody('') },
     onSettled: () => client.invalidateQueries({ queryKey: key }),
   })

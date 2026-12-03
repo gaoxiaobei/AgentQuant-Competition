@@ -1,0 +1,16 @@
+{"type": "RUN", "id": "0779de67-6ef3-4f85-9424-0d03e3c63a56", "submission_id": "6957d0cf-ed79-49c1-8c71-67e593024e6b", "dataset_id": "synthetic-v1", "rules_version": "demo-v1", "status": "SUCCEEDED", "created_at": "2026-01-09T00:00:00Z", "error": null, "kind": "validation"}
+{"type": "ACCOUNT", "trading_date": "2026-01-05", "cash": "100000.00", "positions": [], "receivables": "0", "market_value": "0.00"}
+{"type": "EQUITY", "trading_date": "2026-01-05", "equity": "100000.00"}
+{"type": "DECISION", "trading_date": "2026-01-05", "decision": {"action": "TARGET", "weights": [{"asset_id": "A001", "weight_bps": 5000}]}}
+{"type": "TRADE", "trading_date": "2026-01-06", "asset_id": "A001", "side": "BUY", "shares": 5000, "price": "10.20", "fee": "10.20", "reference_price": "10.20", "commission": "10.20", "tax": "0", "transfer_fee": "0.00"}
+{"type": "ACCOUNT", "trading_date": "2026-01-06", "cash": "48989.80", "positions": [{"asset_id": "A001", "shares": 5000, "sellable_shares": 0, "mark": "10.30", "market_value": "51500.00"}], "receivables": "0", "market_value": "51500.00"}
+{"type": "EQUITY", "trading_date": "2026-01-06", "equity": "100489.80"}
+{"type": "DECISION", "trading_date": "2026-01-06", "decision": {"action": "TARGET", "weights": [{"asset_id": "A002", "weight_bps": 5000}]}}
+{"type": "TRADE", "trading_date": "2026-01-07", "asset_id": "A001", "side": "SELL", "shares": 5000, "price": "10.40", "fee": "10.40", "reference_price": "10.40", "commission": "10.40", "tax": "0.00", "transfer_fee": "0.00"}
+{"type": "ORDER_SHORTFALL", "trading_date": "2026-01-07", "asset_id": "A002", "side": "BUY", "shares": 2400, "reason": "DIRECTION_BLOCKED"}
+{"type": "ACCOUNT", "trading_date": "2026-01-07", "cash": "100979.40", "positions": [], "receivables": "0", "market_value": "0.00"}
+{"type": "EQUITY", "trading_date": "2026-01-07", "equity": "100979.40"}
+{"type": "DECISION", "trading_date": "2026-01-07", "decision": {"action": "TARGET", "weights": [{"asset_id": "A001", "weight_bps": 5000}]}}
+{"type": "TRADE", "trading_date": "2026-01-08", "asset_id": "A001", "side": "BUY", "shares": 4800, "price": "10.50", "fee": "10.08", "reference_price": "10.50", "commission": "10.08", "tax": "0", "transfer_fee": "0.00"}
+{"type": "ACCOUNT", "trading_date": "2026-01-08", "cash": "50569.32", "positions": [{"asset_id": "A001", "shares": 4800, "sellable_shares": 0, "mark": "10.60", "market_value": "50880.00"}], "receivables": "0", "market_value": "50880.00"}
+{"type": "EQUITY", "trading_date": "2026-01-08", "equity": "101449.32"}

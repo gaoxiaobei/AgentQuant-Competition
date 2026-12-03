@@ -115,12 +115,12 @@ function ResultDetails({ scope, runId }: { scope: string; runId: string }) {
   return (
     <>
       <section className="result-metrics" aria-labelledby="metrics-title">
-        <h2 id="metrics-title">{t("全周期指标")}</h2>
+        <h2 id="metrics-title">{t("策略表现")}</h2>
         {metrics.isPending && <Loading>{t("正在读取指标…")}</Loading>}
         {metrics.isError && <Feedback error={metrics.error} retry={() => void metrics.refetch()} />}
         {metrics.data && (
           <dl className="metrics">
-            <div><dt>{t("净收益率")}</dt><dd className={Number(metrics.data.net_return) > 0 ? 'metric-positive' : Number(metrics.data.net_return) < 0 ? 'metric-negative' : undefined}>
+            <div className="primary-metric"><dt>{t("净收益率")}</dt><dd className={Number(metrics.data.net_return) > 0 ? 'metric-positive' : Number(metrics.data.net_return) < 0 ? 'metric-negative' : undefined}>
               {Number(metrics.data.net_return) > 0 && '+'}{formatPercent(metrics.data.net_return)}
             </dd></div>
             <div><dt aria-describedby="drawdown-note">{t("最大回撤")}</dt><dd>{formatPercent(metrics.data.max_drawdown)}</dd></div>
@@ -128,7 +128,7 @@ function ResultDetails({ scope, runId }: { scope: string; runId: string }) {
             <div><dt>{t("总费用")}</dt><dd>{formatMoney(metrics.data.total_fees)}</dd></div>
           </dl>
         )}
-        <p id="drawdown-note" className="muted">{t("最大回撤以正值表示损失幅度。")}</p>
+        <p id="drawdown-note" className="sr-only">{t("最大回撤以正值表示损失幅度。")}</p>
       </section>
       <ResultReplay scope={scope} runId={runId} />
       <section className="panel chart-panel" aria-labelledby="equity-title">

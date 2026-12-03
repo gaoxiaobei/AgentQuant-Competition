@@ -229,11 +229,16 @@
 }
 .run-context { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px 18px; color: var(--muted); }
 .run-context strong { color: var(--ink); }
-.metrics > div { min-width: 0; padding: 14px; border: 1px solid var(--edge); background: var(--panel); border-radius: 8px; }
+.metrics > div { min-width: 0; padding: 14px; border: 1px solid var(--edge); background: var(--panel); border-radius: 8px; align-content: center; }
+.metrics > .primary-metric {
+  border-color: var(--selected-border);
+  background: linear-gradient(115deg, var(--selected), var(--panel) 90%);
+}
+.primary-metric dd { font-size: clamp(1.9rem, 3vw, 2.8rem); line-height: 1.17; }
 .result-metrics { margin-bottom: 20px; }
-.result-metrics > .muted { font-size: 12px; }
 dialog > * + * { margin-top: 14px; }
-@media (max-width: 720px) { .metrics dd { font-size: 21px; } }
+@media (min-width: 961px) { .metrics { grid-template-columns: minmax(0, 1.4fr) repeat(3, minmax(0, 1fr)); } }
+@media (max-width: 720px) { .metrics > div:not(.primary-metric) dd { font-size: 21px; } }
 .dataset-row { display: flex; gap: 12px; align-items: center; justify-content: space-between; padding-block: 10px; }
 .recent-panel { grid-area: recent; }
 .team-layout > .identity-panel, .read-only-selection { max-width: 760px; margin-inline: 0; }

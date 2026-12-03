@@ -1002,7 +1002,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/CompetitionSettings-Input"
+                "$ref": "#/components/schemas/CompetitionConfiguration"
               }
             }
           }
@@ -7060,7 +7060,7 @@
         ],
         "title": "CatalogEntry"
       },
-      "CompetitionSettings-Input": {
+      "CompetitionConfiguration": {
         "properties": {
           "validation_deadline": {
             "type": "string",
@@ -7104,8 +7104,7 @@
           "official_dataset_id": {
             "type": "string",
             "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$",
-            "title": "Official Dataset Id",
-            "default": "synthetic-official-v1"
+            "title": "Official Dataset Id"
           },
           "official_first_date": {
             "anyOf": [
@@ -7130,6 +7129,34 @@
               }
             ],
             "title": "Official Last Date"
+          },
+          "official_trading_dates": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string",
+                  "format": "date"
+                },
+                "type": "array",
+                "minItems": 2
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Official Trading Dates"
+          },
+          "official_last_decision_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Official Last Decision At"
           },
           "report_deadline": {
             "anyOf": [
@@ -7172,11 +7199,12 @@
           "validation_deadline",
           "official_ready_at",
           "daily_validation_limit",
-          "quant_weight_bps"
+          "quant_weight_bps",
+          "official_dataset_id"
         ],
-        "title": "CompetitionSettings"
+        "title": "CompetitionConfiguration"
       },
-      "CompetitionSettings-Output": {
+      "CompetitionSettings": {
         "properties": {
           "validation_deadline": {
             "type": "string",
@@ -7246,6 +7274,34 @@
               }
             ],
             "title": "Official Last Date"
+          },
+          "official_trading_dates": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string",
+                  "format": "date"
+                },
+                "type": "array",
+                "minItems": 2
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Official Trading Dates"
+          },
+          "official_last_decision_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Official Last Decision At"
           },
           "report_deadline": {
             "anyOf": [
@@ -7325,7 +7381,7 @@
           "settings": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/CompetitionSettings-Output"
+                "$ref": "#/components/schemas/CompetitionSettings"
               },
               {
                 "type": "null"

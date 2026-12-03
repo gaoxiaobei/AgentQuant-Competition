@@ -34,6 +34,7 @@ def test_archive_runs_in_sandbox_after_smoke_and_freeze(tmp_path, sign_in, monke
         organizer.put("/api/v1/admin/competitions/track-2", json={
             "validation_deadline": (now + timedelta(days=1)).isoformat(),
             "official_ready_at": (now + timedelta(days=2)).isoformat(),
+            "official_dataset_id": "synthetic-official-v1",
             "daily_validation_limit": 10, "quant_weight_bps": 7000,
         }).raise_for_status()
         archive = strategy_archive("""

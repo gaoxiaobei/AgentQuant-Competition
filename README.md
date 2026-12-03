@@ -65,7 +65,7 @@ $sandboxImage = docker image inspect agentquant-strategy --format '{{.Id}}'
 $env:AGENTQUANT_SANDBOX_SETTINGS = @{ image = $sandboxImage } | ConvertTo-Json -Compress
 ```
 
-用赛方账号在「赛事配置」设定验证与正式时间。参赛队在「上传策略 ZIP」校验并保存版本，然后从验证工作台发起沙箱试运行和验证。验证结果支持回放和 Trace 导出。队长可选择已通过沙箱试运行的 ZIP 作为最终提交。赛方在验证截止后封榜，正式数据就绪后创建批次，再完成报告评审及榜单发布。
+用赛方账号在「赛事配置」选择人工行情演练或正式比赛。演练在页面填写时间和配额，正式比赛粘贴[赛方批准的配置 JSON](contracts/README.md#数据接入交接)。参赛队在「上传策略 ZIP」校验并保存版本，然后从验证工作台发起沙箱试运行和验证。验证结果支持回放和 Trace 导出。队长可选择已通过沙箱试运行的 ZIP 作为最终提交。赛方在验证截止后封榜，正式数据就绪后创建批次，再完成报告评审及榜单发布。
 
 私有评测快照可使用 [schema v3 人工账本](examples/corporate-actions-v3.json) 的公司行动格式。登记、除权、到账与新增股份可卖时点分别记录，日度账本同时记录现金、应收和持仓估值。[样例交易规则](examples/ledger-rules-v2.json)可随配置锁定费用和开盘成交量限制。注册数据的回放展示本次成交价格和持仓估值，内置人工行情样例还展示每日开盘和收盘价。
 

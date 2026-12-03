@@ -28,6 +28,9 @@ def test_cutoff_quota_and_official_batch(tmp_path: Path, sign_in) -> None:
             "validation_deadline": deadline.isoformat(), "official_ready_at": ready.isoformat(),
             "daily_validation_limit": 1, "quant_weight_bps": 7000,
         }
+        assert admin.put(settings_url, json=settings).status_code == 422
+        assert admin.get(CONTEST).json()["phase"] == "unconfigured"
+        settings["official_dataset_id"] = "synthetic-official-v1"
         assert captain.put(settings_url, json=settings).status_code == 403
         assert admin.put(settings_url, json=settings).raise_for_status().json()["phase"] == "validation"
         assert admin.put(settings_url, json=settings).status_code == 409

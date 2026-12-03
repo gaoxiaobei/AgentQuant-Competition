@@ -14,9 +14,9 @@ export type Selection = Schema['Selection']
 export type Upload = Schema['Upload']
 export type Leaderboard = Schema['Leaderboard']
 export type Assignment = Schema['Assignment']
-type SettingsInput = Schema['CompetitionSettings-Input']
-export type CompetitionSettings = Omit<SettingsInput, 'max_worker_attempts' | 'official_dataset_id'> &
-  Partial<Pick<SettingsInput, 'max_worker_attempts' | 'official_dataset_id'>>
+type SettingsInput = Schema['CompetitionConfiguration']
+export type CompetitionSettings = Omit<SettingsInput, 'max_worker_attempts'> &
+  Partial<Pick<SettingsInput, 'max_worker_attempts'>>
 export type ReplayMarket = Schema['ReplayMarket']
 export const competitionPath = '/competitions/track-2'
 

@@ -42,6 +42,7 @@ def test_registered_ledger_reaches_worker_and_authorized_result(tmp_path, monkey
         other.post("/api/v1/teams", json={"name": "Other"}).raise_for_status()
         admin.put("/api/v1/admin/competitions/track-2", json={
             "validation_deadline": "2026-02-01T08:00:00Z", "official_ready_at": "2026-02-02T08:00:00Z",
+            "official_dataset_id": "synthetic-official-v1",
             "daily_validation_limit": 10, "quant_weight_bps": 7000, "trading_rules": rules.model_dump(mode="json"),
         }).raise_for_status()
         datasets = owner.get("/api/v1/competitions/track-2/datasets?partition=validation").raise_for_status().json()

@@ -2,12 +2,43 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useRef, useState } from 'react'
 import { Link, useNavigate, useOutletContext, useParams } from 'react-router-dom'
 import { api, ApiError } from '../api'
-import type { Identity, Leaderboard } from '../api'
+import type { CompetitionSettings, Identity, Leaderboard } from '../api'
 import { formatPercent, formatTime } from '../format'
 import { competitionQuery, isPending } from '../queries'
 import { Feedback, Loading } from '../ui'
 import { CompetitionStatus, useCompetition } from './competition-status'
 import { ResultReplay } from './result-replay'
+
+const rehearsalDataset = 'synthetic-official-v1'
+
+function parseOfficialSettings(text: string): CompetitionSettings | undefined {
+  try {
+    const settings: Partial<CompetitionSettings> | null = JSON.parse(text)
+    if (!settings || typeof settings.official_dataset_id !== 'string'
+      || !/^[a-z0-9][a-z0-9_-]{0,63}$/.test(settings.official_dataset_id)
+      || settings.official_dataset_id === rehearsalDataset || settings.official_dataset_id === 'synthetic-v1'
+      || typeof settings.trading_rules?.version !== 'string' || !settings.trading_rules.version.trim()
+      || typeof settings.scoring_rules?.version !== 'string' || !settings.scoring_rules.version.trim()
+      || settings.trading_rules.version === 'demo-v1' || settings.scoring_rules.version === 'demo-score-v1'
+      || typeof settings.official_first_date !== 'string' || typeof settings.official_last_date !== 'string'
+      || !Array.isArray(settings.official_trading_dates) || settings.official_trading_dates.length < 2
+      || !Number.isInteger(settings.daily_validation_limit) || !Number.isInteger(settings.quant_weight_bps)
+      || ![settings.validation_deadline, settings.official_ready_at, settings.official_last_decision_at, settings.report_deadline]
+        .every(value => typeof value === 'string' && Number.isFinite(Date.parse(value)))) return undefined
+    return settings as CompetitionSettings
+  } catch {
+    return undefined
+  }
+}
+
+function SettingsSummary({ settings }: { settings: CompetitionSettings }) {
+  return <dl className="metadata">
+    <div><dt>赛事模式</dt><dd>{settings.official_dataset_id === rehearsalDataset ? '人工行情演练' : '正式比赛'}</dd></div>
+    <div><dt>正式数据集</dt><dd><code>{settings.official_dataset_id}</code></dd></div>
+    <div><dt>交易规则</dt><dd><code>{settings.trading_rules?.version ?? 'demo-v1'}</code></dd></div>
+    <div><dt>评分版本</dt><dd><code>{settings.scoring_rules?.version ?? 'demo-score-v1'}</code></dd></div>
+  </dl>
+}
 
 export function AdminCompetition() {
   const { csrf_token } = useOutletContext<Identity>()
@@ -17,12 +48,18 @@ export function AdminCompetition() {
   const [official, setOfficial] = useState('')
   const [limit, setLimit] = useState('20')
   const [weight, setWeight] = useState('')
+  const [mode, setMode] = useState<'' | 'rehearsal' | 'official'>('')
+  const [configuration, setConfiguration] = useState('')
+  const officialSettings = mode === 'official' ? parseOfficialSettings(configuration) : undefined
+  const rehearsalSettings: CompetitionSettings = {
+    official_dataset_id: rehearsalDataset,
+    validation_deadline: deadline + ':00+08:00', official_ready_at: official + ':00+08:00',
+    daily_validation_limit: Number(limit), quant_weight_bps: Math.round(Number(weight) * 100),
+  }
+  const settings = mode === 'rehearsal' ? rehearsalSettings : officialSettings
   const refresh = () => client.invalidateQueries({ queryKey: competitionQuery.queryKey })
   const configure = useMutation({
-    mutationFn: () => api.configure({
-      validation_deadline: deadline + ':00+08:00', official_ready_at: official + ':00+08:00',
-      daily_validation_limit: Number(limit), quant_weight_bps: Math.round(Number(weight) * 100),
-    }, csrf_token),
+    mutationFn: (configured: CompetitionSettings) => api.configure(configured, csrf_token),
     onSettled: refresh,
   })
   const freeze = useMutation({ mutationFn: () => api.freeze(csrf_token), onSettled: refresh })
@@ -32,15 +69,35 @@ export function AdminCompetition() {
       <header className="page-heading"><h1>赛事配置与封榜</h1><CompetitionStatus competition={competition} /></header>
       <section className="panel submission-form">
         <AdminLinks />
+        {competition.state?.settings && <SettingsSummary settings={competition.state.settings} />}
         {phase === 'unconfigured' && <form className="submission-form" onSubmit={event => {
           event.preventDefault()
-          if (!configure.isPending) configure.mutate()
+          if (settings && !configure.isPending && !configure.isSuccess && !competition.query.isError
+            && window.confirm(`确认锁定${mode === 'rehearsal' ? '人工行情演练' : '正式比赛'}配置（数据集 ${settings.official_dataset_id}）？`)) configure.mutate(settings)
         }}>
-          <label>验证截止（北京时间）<input type="datetime-local" required value={deadline} onChange={e => setDeadline(e.target.value)} /></label>
-          <label>正式数据就绪（北京时间）<input type="datetime-local" required value={official} onChange={e => setOfficial(e.target.value)} /></label>
-          <label>每队每日验证上限<input type="number" required min={1} max={1000} value={limit} onChange={e => setLimit(e.target.value)} /></label>
-          <label>量化权重（%）<input type="number" required min={0.01} max={99.99} step={0.01} value={weight} onChange={e => setWeight(e.target.value)} /></label>
-          <button className="button primary" disabled={configure.isPending}>保存赛事配置</button>
+          <label>赛事模式<select required value={mode} onChange={event => {
+            const selected = event.target.value
+            setMode(selected === 'rehearsal' || selected === 'official' ? selected : '')
+            configure.reset()
+          }} disabled={configure.isPending || configure.isSuccess}>
+            <option value="">请选择</option>
+            <option value="rehearsal">人工行情演练</option>
+            <option value="official">正式比赛</option>
+          </select></label>
+          {mode === 'rehearsal' && <>
+            <label>验证截止（北京时间）<input type="datetime-local" required value={deadline} onChange={e => setDeadline(e.target.value)} /></label>
+            <label>正式数据就绪（北京时间）<input type="datetime-local" required value={official} onChange={e => setOfficial(e.target.value)} /></label>
+            <label>每队每日验证上限<input type="number" required min={1} max={1000} value={limit} onChange={e => setLimit(e.target.value)} /></label>
+            <label>量化权重（%）<input type="number" required min={0.01} max={99.99} step={0.01} value={weight} onChange={e => setWeight(e.target.value)} /></label>
+          </>}
+          {mode === 'official' && <>
+            <label>正式配置 JSON<textarea required rows={8} value={configuration} onChange={e => setConfiguration(e.target.value)}
+              aria-describedby="official-settings-help" spellCheck={false} /></label>
+            <p id="official-settings-help" className="muted">粘贴赛方批准的配置，含正式数据集、完整交易日历、末日决策时间、报告截止和规则版本。</p>
+            {configuration.trim() && !officialSettings && <p role="status">请检查正式配置。正式比赛需要正式数据集和完整的赛程、交易及评分规则。</p>}
+          </>}
+          {settings && <SettingsSummary settings={settings} />}
+          <button className="button primary" disabled={!settings || configure.isPending || configure.isSuccess || competition.query.isError}>保存赛事配置</button>
         </form>}
         {configure.isError && <Feedback error={configure.error} />}
         {phase && phase !== 'validation' && phase !== 'unconfigured' && !competition.query.isError && (

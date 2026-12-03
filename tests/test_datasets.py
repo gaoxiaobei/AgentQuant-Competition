@@ -1,4 +1,4 @@
-from datetime import UTC, date, datetime
+from datetime import UTC, datetime, timedelta
 from hashlib import sha256
 
 import pytest
@@ -13,17 +13,17 @@ from agentquant.scoring import DEMO_SCORING
 from agentquant.worker import run_once
 
 
-def register_fixture(dataset_id: str, partition="validation", *, teams=None):
+def register_fixture(dataset_id: str, partition="validation", *, teams=None, dataset=None, package=None, arrived_at=None):
     demo_id = "synthetic-official-v1" if partition == "official" else "synthetic-v1"
-    dataset = load_dataset(demo_id).model_copy(update={"id": dataset_id, "factor_columns": frozenset({"f001"})})
+    dataset = (dataset or load_dataset(demo_id)).model_copy(update={"id": dataset_id, "factor_columns": frozenset({"f001"})})
     snapshot = dataset.model_dump_json().encode()
-    package = demo_factor_package().model_copy(update={"id": dataset_id})
+    package = (package or demo_factor_package()).model_copy(update={"id": dataset_id})
     public = package.model_dump_json().encode() if partition != "official" else None
     report = QualityReport(dataset_id=dataset_id, status="passed", checks={"coverage": True}).model_dump_json().encode()
     manifest = DatasetManifest(
         id=dataset_id, name=dataset_id, partition=partition, source="test data",
         availability_policy="mock event time", source_batches=(
-            SourceBatch(id="batch-1", arrived_at=datetime(2026, 2, 10, 12, tzinfo=UTC),
+            SourceBatch(id="batch-1", arrived_at=arrived_at or datetime(2026, 2, 10, 12, tzinfo=UTC),
                         sha256=sha256(snapshot).hexdigest()),
         ),
         trading_dates=tuple(day.trading_date for day in dataset.days),
@@ -55,6 +55,24 @@ def test_registered_data_are_immutable_and_validated(tmp_path, monkeypatch) -> N
         load_dataset(manifest.id, manifest.evaluation_sha256)
 
 
+@pytest.mark.parametrize("mismatch", ["value", "time", "missing_row", "extra_row"])
+def test_validation_registration_rejects_inconsistent_factor_packages(tmp_path, monkeypatch, mismatch) -> None:
+    monkeypatch.setenv("AGENTQUANT_DATA_ROOT", str(tmp_path / "registry"))
+    package = demo_factor_package()
+    first, *rest = package.rows
+    if mismatch == "value":
+        rows = (first.model_copy(update={"values": {"f001": -0.7}}), *rest)
+    elif mismatch == "time":
+        rows = (first.model_copy(update={"available_at": first.available_at + timedelta(minutes=1)}), *rest)
+    elif mismatch == "missing_row":
+        rows = tuple(rest)
+    else:
+        rows = (*package.rows, first.model_copy(update={"asset_id": "A999"}))
+    with pytest.raises(ValueError, match="validation factor"):
+        register_fixture("bad-validation", package=package.model_copy(update={"rows": rows}))
+    assert not registry_root().exists()
+
+
 def test_registered_validation_and_official_runs(tmp_path, monkeypatch, sign_in) -> None:
     monkeypatch.setenv("AGENTQUANT_DATA_ROOT", str(tmp_path / "registry"))
     now = datetime(2026, 1, 1, tzinfo=UTC)
@@ -70,17 +88,29 @@ def test_registered_validation_and_official_runs(tmp_path, monkeypatch, sign_in)
         other.post(f"{root}/teams", json={"name": "Unauthorized"}).raise_for_status()
         validation = register_fixture("validation-2026", teams=(team_id,))
         official = register_fixture("official-2026", "official")
+        fixture = load_dataset("synthetic-official-v1")
+        cutoff = fixture.days[-1].decision_at
         config = {
             "validation_deadline": "2026-02-01T08:00:00Z",
             "official_ready_at": "2026-02-11T08:00:00Z",
             "daily_validation_limit": 10, "quant_weight_bps": 7000, "official_dataset_id": official.id,
-            "official_first_date": date(2026, 2, 5).isoformat(),
-            "official_last_date": date(2026, 2, 10).isoformat(),
+            "official_first_date": official.trading_dates[0].isoformat(),
+            "official_last_date": official.trading_dates[-1].isoformat(),
+            "official_trading_dates": [day.isoformat() for day in official.trading_dates],
+            "official_last_decision_at": cutoff.isoformat(),
             "trading_rules": {"version": "audited-v1", "initial_cash": "75000.00", "fee_bps": 3, "lot_size": 100},
             "report_deadline": "2026-02-11T08:00:00Z",
             "scoring_rules": DEMO_SCORING.model_copy(update={"version": "audited-score-v1"}).model_dump(mode="json"),
         }
-        organizer.put(f"{admin}/competitions/track-2", json=config).raise_for_status()
+        config_path = f"{admin}/competitions/track-2"
+        early_ready = cutoff.replace(hour=0, minute=1).isoformat()
+        assert organizer.put(config_path, json={**config, "official_ready_at": early_ready}).status_code == 422
+        assert organizer.put(config_path, json={
+            **config, "official_ready_at": early_ready, "official_last_decision_at": early_ready,
+        }).status_code == 422
+        assert organizer.put(config_path, json={**config, "official_trading_dates": None}).status_code == 422
+        assert organizer.put(config_path, json={**config, "official_last_decision_at": None}).status_code == 422
+        organizer.put(config_path, json=config).raise_for_status()
         dataset_url = f"{contest}/datasets/{validation.id}/download"
         assert other.get(dataset_url).status_code == 404
         assert owner.get(dataset_url).raise_for_status().json()["id"] == validation.id
@@ -117,9 +147,22 @@ def test_registered_validation_and_official_runs(tmp_path, monkeypatch, sign_in)
         original = organizer.post(f"{admin}/leaderboards").raise_for_status().json()
         organizer.post(f"{admin}/leaderboards/{original['id']}/publish").raise_for_status()
 
-        corrected = register_fixture("official-2026-corrected", "official")
-        correction_request = {"dataset_id": corrected.id, "supersedes": batch["id"], "reason": "Approved correction"}
         endpoint = f"{admin}/official-runs/corrections"
+        correction = {"supersedes": batch["id"], "reason": "Approved correction"}
+        sparse = fixture.model_copy(update={"days": (fixture.days[0], fixture.days[-1])})
+        wrong_cutoff = fixture.model_copy(update={"days": (
+            *fixture.days[:-1], fixture.days[-1].model_copy(update={"decision_at": cutoff - timedelta(minutes=1)}),
+        )})
+        invalid = (
+            register_fixture("official-missing-dates", "official", dataset=sparse),
+            register_fixture("official-wrong-cutoff", "official", dataset=wrong_cutoff),
+            register_fixture("official-not-arrived", "official", arrived_at=now + timedelta(seconds=1)),
+        )
+        for manifest in invalid:
+            response = organizer.post(endpoint, json={**correction, "dataset_id": manifest.id})
+            assert response.status_code == 409 and response.json()["code"] == "OFFICIAL_DATA_NOT_READY"
+        corrected = register_fixture("official-2026-corrected", "official")
+        correction_request = {**correction, "dataset_id": corrected.id}
         correction = organizer.post(endpoint, json=correction_request).raise_for_status().json()
         assert correction["supersedes"] == batch["id"]
         assert correction["dataset_sha256"] == corrected.evaluation_sha256

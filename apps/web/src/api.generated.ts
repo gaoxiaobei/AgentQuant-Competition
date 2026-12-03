@@ -1267,8 +1267,8 @@ export interface components {
             /** Name */
             name: string;
         };
-        /** CompetitionSettings */
-        "CompetitionSettings-Input": {
+        /** CompetitionConfiguration */
+        CompetitionConfiguration: {
             /**
              * Validation Deadline
              * Format: date-time
@@ -1289,15 +1289,16 @@ export interface components {
             /** Quant Weight Bps */
             quant_weight_bps: number;
             trading_rules?: components["schemas"]["Rules-Input"] | null;
-            /**
-             * Official Dataset Id
-             * @default synthetic-official-v1
-             */
+            /** Official Dataset Id */
             official_dataset_id: string;
             /** Official First Date */
             official_first_date?: string | null;
             /** Official Last Date */
             official_last_date?: string | null;
+            /** Official Trading Dates */
+            official_trading_dates?: string[] | null;
+            /** Official Last Decision At */
+            official_last_decision_at?: string | null;
             /** Report Deadline */
             report_deadline?: string | null;
             /** Report Supplement Deadline */
@@ -1305,7 +1306,7 @@ export interface components {
             scoring_rules?: components["schemas"]["ScoringRules-Input"] | null;
         };
         /** CompetitionSettings */
-        "CompetitionSettings-Output": {
+        CompetitionSettings: {
             /**
              * Validation Deadline
              * Format: date-time
@@ -1335,6 +1336,10 @@ export interface components {
             official_first_date?: string | null;
             /** Official Last Date */
             official_last_date?: string | null;
+            /** Official Trading Dates */
+            official_trading_dates?: string[] | null;
+            /** Official Last Decision At */
+            official_last_decision_at?: string | null;
             /** Report Deadline */
             report_deadline?: string | null;
             /** Report Supplement Deadline */
@@ -1363,7 +1368,7 @@ export interface components {
              * @default demo-v1
              */
             rules_version: string;
-            settings: components["schemas"]["CompetitionSettings-Output"] | null;
+            settings: components["schemas"]["CompetitionSettings"] | null;
             /**
              * Allowed Actions
              * @default []
@@ -3283,7 +3288,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["CompetitionSettings-Input"];
+                "application/json": components["schemas"]["CompetitionConfiguration"];
             };
         };
         responses: {

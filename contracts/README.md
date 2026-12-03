@@ -53,7 +53,7 @@
 
 ### 赛事日程和正式评测
 
-联调赛事 ID 为 `track-2`。组织者通过 `PUT /api/v1/admin/competitions/track-2` 一次性配置带时区的 `validation_deadline`、`official_ready_at`，以及 `daily_validation_limit` 和 `quant_weight_bps`。前端通过 `GET /api/v1/competitions/track-2` 读取服务器时间与阶段。验证额度按北京时间的自然日计算，赛事尚未配置时每队每日可创建 20 个任务。
+联调赛事 ID 为 `track-2`。组织者通过 `PUT /api/v1/admin/competitions/track-2` 一次性配置带时区的 `validation_deadline`、`official_ready_at`，以及 `daily_validation_limit`、`quant_weight_bps` 和 `official_dataset_id`。演练显式指定 `synthetic-official-v1`。前端通过 `GET /api/v1/competitions/track-2` 读取服务器时间与阶段。验证额度按北京时间的自然日计算，赛事尚未配置时每队每日可创建 20 个任务。
 
 1. 参赛队通过赛事的 `/datasets` 和 `/datasets/{id}/download` 下载获准的因子包。下载内容仅含交易日、标的 ID、时点、因子和数据字典。正式执行数据仅供可信组件读取。
 2. 队长通过赛事的 `/final-selection` 选择本队提交，第一次携带 `revision: 0`。后续变更携带服务器返回的当前修订号。
@@ -108,7 +108,9 @@ npm --prefix apps/web run generate:api
 uv run --locked python -m agentquant.datasets --manifest manifest.json --public factors.json --evaluation snapshot.json --quality-report quality.json
 ```
 
-`DatasetManifest` 定义分区、对象摘要、交易日、列字典及授权队伍。注册会校验对象摘要、交易日及因子模式，并按内容摘要存档。已登记版本不可被其他内容覆盖。正式配置可指定 `official_dataset_id`、起止交易日和 `trading_rules`，封榜保存规则快照，创建正式批次时核对已登记数据和质量报告。组委会和数据负责人负责按正式规则确认交易日历、质量口径及数据授权。
+`DatasetManifest` 定义分区、对象摘要、交易日、列字典及授权队伍。注册会校验对象摘要、交易日和因子模式。验证分区的公开包还必须与评测快照中的公开因子投影逐行一致，包含交易日、标的、列、因子值和可用时间。已登记版本不可被其他内容覆盖。旧验证版本可用原文件重新执行登记命令完成核验，若有差异则修正数据并登记新的版本 ID。
+
+管理台选择「正式比赛」后，粘贴赛方批准的配置 JSON，核对界面显示的数据集与规则版本再确认保存。[正式配置示例](../examples/official-competition-settings.json)中的数据集、日期和参数仅用于说明格式。正式配置须锁定 `official_trading_dates`、首尾交易日、`official_last_decision_at`、报告截止、交易与评分规则。末日决策时点须在北京时间收盘后或收盘时，`official_ready_at` 须在该时点或之后。初始正式批次和更正批次都与完整交易日历核对，确认快照末日决策时点、来源批次到达时间及已登记的质量报告，再锁定数据摘要。
 
 ## 正式批次更正和发布证据
 

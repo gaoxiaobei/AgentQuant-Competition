@@ -12,6 +12,7 @@ import { TeamPage } from './features/team'
 import { ValidationGate } from './features/validation-gate'
 import { RoleGate } from './features/role-gate'
 import { Workspace } from './features/workspace'
+import RunHistory from './features/run-history'
 import { handleSessionError } from './session'
 import { Loading } from './ui'
 
@@ -58,6 +59,7 @@ createRoot(document.getElementById('root')!).render(
         <Route element={<Layout />}>
           <Route element={<ValidationGate />}>
             <Route index element={<Workspace />} />
+            <Route path="runs" element={<RunHistory />} />
             <Route path="runs/:runId" element={<Suspense fallback={<Loading>正在打开验证任务…</Loading>}><RunPage /></Suspense>} />
             <Route path="final-submission" element={<Suspense fallback={<Loading>正在打开最终提交…</Loading>}><FinalSubmission /></Suspense>} />
             <Route path="submissions/upload" element={<StrategyUpload />} />

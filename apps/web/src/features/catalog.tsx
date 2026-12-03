@@ -1,6 +1,6 @@
 import { useLanguage } from '../i18n'
 import { useQuery } from '@tanstack/react-query'
-import { Database, Layers3 } from 'lucide-react'
+import { Database, Download, Layers3 } from 'lucide-react'
 import { sessionQuery } from '../session'
 import { DownloadLink } from './download-link'
 import { datasetQuery, catalogQuery } from '../queries'
@@ -36,6 +36,27 @@ export function CatalogPage() {
           </section>
         </div>
       )}
+      <section className="resource-band">
+        <h2>{t("开发工具与样例")}</h2>
+        {[
+          ['Python SDK', 'agentquant-sdk-v1.zip', '策略协议 v1 · Python / Pydantic 2'],
+          ['策略 ZIP 样例', 'keep-strategy-v1.zip', '含策略清单与保持仓位策略'],
+          ['因子数据样例', 'factor-sample.json', '公开演示数据 · JSON'],
+        ].map(([title, file, description]) => <a className="resource-download" href={'/resources/' + file} download key={file}>
+          <span><strong>{t(title)}</strong><small>{t(description)}</small></span><Download size={18} aria-hidden="true" />
+        </a>)}
+      </section>
+      <section className="resource-band"><h2>{t("数据字段")}</h2><dl className="field-dictionary">
+        {[
+          ['id / schema_version', '数据版本标识与文件格式版本'],
+          ['columns', '匿名因子字段及单位'],
+          ['trading_dates', '按顺序排列的交易日'],
+          ['rows[].asset_id', '匿名证券标识'],
+          ['rows[].trading_date', '该条记录所属交易日'],
+          ['rows[].available_at', '因子实际可用时间，决策时仅使用已可用的数据'],
+          ['rows[].values', '按因子名索引的数值，缺失值为 null'],
+        ].map(([field, description]) => <div key={field}><dt><code>{field}</code></dt><dd>{t(description)}</dd></div>)}
+      </dl></section>
     </>
   )
 }

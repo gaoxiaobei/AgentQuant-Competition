@@ -1,6 +1,6 @@
 import { useLanguage } from '../i18n'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { ArrowUpRight, Check, Database, FileCode, FolderOpen, Play, Plus, SlidersHorizontal, Upload } from 'lucide-react'
+import { ArrowUpRight, Check, FileCode, FolderOpen, Play, Plus, SlidersHorizontal, Upload } from 'lucide-react'
 import { useLayoutEffect, useRef, useState } from 'react'
 import { Link, useLocation, useNavigate, useNavigationType, useOutletContext } from 'react-router-dom'
 import { api, ApiError } from '../api'
@@ -8,6 +8,8 @@ import type { Submission } from '../api'
 import { formatTime } from '../format'
 import { CatalogSelect } from '../catalog-select'
 import { SmokeTest } from './smoke'
+import { UploadDialog } from './upload'
+import { rememberRun } from './run-history'
 import { datasetQuery, catalogQuery, isPending, runQuery, submissionsQuery } from '../queries'
 import { readLocal, validationStorageKey, writeLocal } from '../storage'
 import { Feedback, Loading } from '../ui'
@@ -41,6 +43,8 @@ export function Workspace() {
   const [datasetChoice, setDataset] = useState(restored?.dataset ?? '')
   const [page, setPage] = useState(restored?.page ?? 0)
   const [editing, setEditing] = useState(false)
+  const [uploading, setUploading] = useState(false)
+  const uploadButton = useRef<HTMLButtonElement>(null)
   const baselineButton = useRef<HTMLButtonElement>(null)
   const [name, setName] = useState('')
   const [baselineChoice, setBaseline] = useState('')
@@ -113,6 +117,7 @@ export function Workspace() {
       }
     },
     onSuccess: (run, { item, context }) => {
+      rememberRun(scope, run.id, run.created_at)
       writeLocal(validationStorageKey(scope, `recent.${item.id}`), run.id)
       writeLocal(validationStorageKey(scope, 'last-run'), run.id)
       if (live.current) setRecentId(run.id)
@@ -140,7 +145,8 @@ export function Workspace() {
         <h1>{t("策略验证")}</h1>
         {scope === 'demo' && <CompetitionStatus competition={competition} demo />}
       </header>
-      {scope !== 'demo' && <CompetitionStatus competition={competition} />}
+      {competition.query.error && scope !== 'demo' && <Feedback error={competition.query.error} retry={() => void competition.query.refetch()} />}
+      {competition.state && !competition.open && scope !== 'demo' && <p className="muted">{t("验证提交已截止")}</p>}
       <div className={hasVersions ? 'verification-grid' : 'workspace-start'}>
         {hasVersions && <section className="panel current-validation">
           <div className="panel-heading"><SlidersHorizontal size={18} aria-hidden="true" /><h2>{t("本次验证")}</h2></div>
@@ -155,7 +161,7 @@ export function Workspace() {
           {(scope === 'demo' ? catalog : teamDatasets).isPending && <Loading>{t("正在读取数据目录…")}</Loading>}
           {scope === 'demo' && catalog.isError && <Feedback error={catalog.error} retry={() => void catalog.refetch()} />}
           {teamDatasets.error && <Feedback error={teamDatasets.error} retry={() => void teamDatasets.refetch()} />}
-          <label className="dataset-label" htmlFor="dataset"><Database size={15} aria-hidden="true" />{t("验证数据")}</label>
+          <label className="dataset-label" htmlFor="dataset">{t("验证数据")}</label>
           <CatalogSelect id="dataset" label={t("验证数据")} entries={datasets} value={dataset}
             placeholder={t("暂无可用数据集")} disabled={start.isPending} showId
             onChange={value => { setDataset(value); start.reset() }} />
@@ -170,16 +176,17 @@ export function Workspace() {
             }}>
             <Play size={16} aria-hidden="true" />{start.isPending ? t("正在发起…") : uncertain || recoverable ? t("核实或重试") : t("发起验证")}
           </button>
+          {scope !== 'demo' && competition.state && <small>{t("每队每日验证上限")} · {competition.state.settings?.daily_validation_limit ?? 20}</small>}
         </section>}
 
         <section className="panel history-panel">
           <div className="history-head">
             <h2 id="history-title">{t("提交历史")}</h2>
             <div className="submission-actions">
-              {(competition.open || uploadPending) && <Link className="button upload-action" to={csrf ? '/submissions/upload' : '/login'}
-                state={csrf ? undefined : { returnTo: '/submissions/upload' }}>
-                <Upload size={16} aria-hidden="true" />{uploadPending ? t('继续上传') : csrf ? t("上传策略 ZIP") : t("登录上传 ZIP")}
-              </Link>}
+              {(competition.open || uploadPending) && (csrf ? <button ref={uploadButton} className="button upload-action" aria-haspopup="dialog" onClick={() => setUploading(true)}>
+                <Upload size={16} aria-hidden="true" />{uploadPending ? t('继续上传') : t("上传策略 ZIP")}
+              </button> : <Link className="button upload-action" to="/login" state={{ returnTo: '/submissions/upload' }}>
+                <Upload size={16} aria-hidden="true" />{t("登录上传 ZIP")}</Link>)}
               {(competition.open || editing) && <button type="button" ref={baselineButton} className="button secondary" aria-expanded={editing}
                 aria-controls="baseline-form" disabled={!competition.open || save.isPending}
                 onClick={() => { setEditing(!editing); save.reset() }}>
@@ -262,6 +269,11 @@ export function Workspace() {
               onClick={() => { previousWorkspace.current = workspace('last-run') }}>{t("查看任务")} <ArrowUpRight size={14} /></Link></div>}
         </section>}
       </div>
+      {uploading && <UploadDialog onClose={saved => {
+        setUploading(false)
+        if (saved) { choose(saved); setPage(0); start.reset() }
+        requestAnimationFrame(() => uploadButton.current?.focus())
+      }} />}
     </>
   )
 }

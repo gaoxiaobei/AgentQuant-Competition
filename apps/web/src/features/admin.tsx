@@ -21,7 +21,7 @@ export function AdminCompetition() {
   const phase = competition.state?.phase
   return (
     <>
-      <header className="page-heading"><h1>{t("赛事配置与冻结")}</h1></header><CompetitionStatus competition={competition} />
+      <header className="page-heading workspace-heading"><h1>{t("赛事配置与冻结")}</h1><CompetitionStatus competition={competition} /></header>
       <section className="panel submission-form">
         {competition.state?.settings && <><h2>{t("生效配置")}</h2><dl className="metadata">
           <div><dt>{t("正式数据")}</dt><dd>{competition.state.settings.official_dataset_id}</dd></div>

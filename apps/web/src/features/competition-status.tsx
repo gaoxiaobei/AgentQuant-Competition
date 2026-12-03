@@ -1,9 +1,8 @@
 import { useLanguage } from '../i18n'
 import { useQuery } from '@tanstack/react-query'
-import { CalendarClock, FlaskConical, Gauge } from 'lucide-react'
+import { FlaskConical } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import type { Competition } from '../api'
-import { formatTime } from '../format'
 import { competitionQuery } from '../queries'
 import { Feedback } from '../ui'
 
@@ -47,15 +46,8 @@ export function CompetitionStatus({ competition, demo }: { competition: ReturnTy
   const { t } = useLanguage()
   const { state, query, open } = competition
   if (demo) return <p className="demo-context"><FlaskConical size={15} aria-hidden="true" />{t("匿名演示")}</p>
-  const details = [
-    { Icon: FlaskConical, title: t("当前阶段"), value: state ? t(phases[state.phase]) : t("正在读取"), phase: true },
-    { Icon: CalendarClock, title: t("验证截止 · 北京时间"), value: state?.settings ? formatTime(state.settings.validation_deadline) : t("待公布") },
-    { Icon: Gauge, title: t("每日上限"), value: state ? (state.settings?.daily_validation_limit ?? 20) + t(" 次 / 队") : t("待核实") },
-  ]
   return <>
-    <div className="phase-grid">{details.map(({ Icon, title, value, phase }) => <div className="phase-cell" key={title}>
-      <span className="section-icon"><Icon size={16} /></span><div><small>{title}</small><strong className={phase ? 'phase-badge' : ''}>{value}</strong></div>
-    </div>)}</div>
+    {state && <span className="phase-badge"><span className="status-dot" />{t(phases[state.phase])}</span>}
     {state?.phase === 'validation' && !open && !query.isError && <p role="status">{t("正在核实截止状态")}</p>}
     {query.isError && <Feedback error={query.error} retry={() => void query.refetch()} />}
   </>

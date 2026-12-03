@@ -1,7 +1,7 @@
 import { useLanguage } from '../i18n'
 import { useQuery } from '@tanstack/react-query'
 import { ArrowLeft, Copy, TrendingUp } from 'lucide-react'
-import { lazy, Suspense, useState } from 'react'
+import { lazy, Suspense, useEffect, useState } from 'react'
 import { Link, useLocation, useOutletContext, useParams } from 'react-router-dom'
 import { api } from '../api'
 import type { Result, Run, Submission } from '../api'
@@ -11,6 +11,7 @@ import type { ValidationAccess } from '../session'
 import { Feedback, Loading } from '../ui'
 import type { WorkspaceState } from './workspace'
 import { versionLabel } from './workspace'
+import { rememberRun } from './run-history'
 
 const EquityChart = lazy(() => import('./equity-chart'))
 const statuses: Record<Run['status'], string> = {
@@ -27,13 +28,16 @@ export default function RunPage() {
 function RunView({ scope, runId }: { scope: string; runId: string }) {
   const { t } = useLanguage()
   const location = useLocation()
-  const incoming = location.state as { workspace?: WorkspaceState; submission?: Submission } | null
+  const incoming = location.state as { workspace?: WorkspaceState; submission?: Submission; historyPage?: number } | null
   const workspace = incoming?.workspace?.scope === scope ? incoming.workspace : undefined
   const run = useQuery({
     ...runQuery(scope, runId),
     refetchInterval: ({ state }) => !state.error && navigator.onLine && isPending(state.data) ? 2_000 : false,
   })
   const catalog = useQuery(catalogQuery)
+  useEffect(() => {
+    if (run.data) rememberRun(scope, run.data.id, run.data.created_at)
+  }, [run.data, scope])
   const provided = workspace && incoming?.submission?.id === run.data?.submission_id ? incoming?.submission : undefined
   const detail = useQuery({
     queryKey: ['participant', scope, 'submission', run.data?.submission_id],
@@ -47,8 +51,8 @@ function RunView({ scope, runId }: { scope: string; runId: string }) {
 
   return (
     <>
-      <Link to="/" state={workspace ? { workspace } : undefined} className="text-link back-link">
-        <ArrowLeft size={16} aria-hidden="true" />{t("返回策略验证")} </Link>
+      <Link to={incoming?.historyPage ? '/runs?page=' + incoming.historyPage : '/'} state={workspace ? { workspace } : undefined} className="text-link back-link">
+        <ArrowLeft size={16} aria-hidden="true" />{incoming?.historyPage ? t("返回验证历史") : t("返回策略验证")} </Link>
       <header className="page-heading run-heading">
         <div className="run-title-line">
           <h1>{t("验证结果")}</h1>

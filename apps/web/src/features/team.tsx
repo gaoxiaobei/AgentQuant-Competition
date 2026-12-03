@@ -1,6 +1,6 @@
 import { useLanguage } from '../i18n'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { ArrowRight, UsersRound } from 'lucide-react'
+import { ArrowRight, Copy, UserPlus, UsersRound } from 'lucide-react'
 import { useState } from 'react'
 import type { FormEvent } from 'react'
 import { Link, Navigate, useLocation } from 'react-router-dom'
@@ -42,13 +42,21 @@ export function TeamPage() {
 }
 
 function AccountTeam({ identity, returnTo }: { identity: Identity; returnTo?: string }) {
-  const [inviteCode, setInviteCode] = useState('')
+  const inviteKey = (teamId: string) => 'agentquant.invite.' + identity.id + '.' + teamId
+  const [inviteCode, setInviteCode] = useState(() => {
+    try { return identity.team_id && identity.captain ? sessionStorage.getItem(inviteKey(identity.team_id)) ?? '' : '' }
+    catch { return '' }
+  })
   const client = useQueryClient()
 
   function showTeam(team: Team, code = '') {
     const current = client.getQueryData(sessionQuery.queryKey)
     if (current?.kind !== 'authenticated' || current.identity.csrf_token !== identity.csrf_token) return
     const member = team.members.find((item) => item.id === identity.id)
+    try {
+      if (code && member?.captain) sessionStorage.setItem(inviteKey(team.id), code)
+      else sessionStorage.removeItem(inviteKey(team.id))
+    } catch { /* The code is still available in the creation response. */ }
     setSession(client, { kind: 'authenticated', identity: { ...identity, team_id: team.id, captain: member?.captain ?? false } })
     client.setQueryData(teamQuery(identity.id, team.id).queryKey, team)
     setInviteCode(code)
@@ -69,41 +77,45 @@ function TeamDetails({ identity, onTransfer, teamId, inviteCode, returnTo }: {
 }) {
   const { t } = useLanguage()
   const team = useQuery(teamQuery(identity.id, teamId))
+  const [copied, setCopied] = useState('')
   const transfer = useMutation({
     mutationFn: (member: string) => api.transferCaptain(teamId, member, identity.csrf_token),
     onSuccess: result => onTransfer(result),
     onError: () => team.refetch(),
   })
   return (
-    <section className="panel identity-panel">
+    <div className="team-overview"><section className="team-roster">
       <div className="panel-heading">
         <span className="section-icon blue"><UsersRound size={20} /></span>
         <h2>{team.data?.name ?? t("队伍详情")}</h2>
       </div>
       {team.isPending && <Loading>{t("正在读取队伍成员…")}</Loading>}
       {team.isError && <Feedback error={team.error} retry={() => void team.refetch()} />}
-      {inviteCode && (
-        <div className="team-invite">
-          <p><strong>{t("组队码")}</strong></p>
-          <code>{inviteCode}</code>
-          <p className="muted">{t("组队码只在建队后显示，请保存并分享给队友。")}</p>
-        </div>
-      )}
       {team.isSuccess && (
-        <ul className="catalog-list">
+        <><h3>{t("队伍成员")} · {team.data.members.length}</h3><ul className="member-list">
           {team.data.members.map((member) => (
-            <li key={member.id}><strong>{member.username}</strong><span className="muted">{member.captain ? t("队长") : t("成员")}</span>
+            <li key={member.id}><strong>{member.username}</strong><span className={member.captain ? 'badge' : 'muted'}>{member.captain ? t("队长") : t("成员")}</span>
               {!member.captain && identity.captain && <button className="button" disabled={transfer.isPending} onClick={() => {
                 if (window.confirm(t("将最终提交权限移交给 ") + member.username + '？')) transfer.mutate(member.id)
               }}>{t("移交队长")}</button>}</li>
           ))}
-        </ul>
+        </ul></>
       )}
       {transfer.error && <Feedback error={transfer.error} />}
       <div className="identity-actions">
         <Link className="button primary" to={returnTo ?? '/'}>{returnTo && returnTo !== '/' ? t("继续参赛") : t("进入策略验证")} <ArrowRight size={16} aria-hidden="true" /></Link>
       </div>
-    </section>
+    </section><section className="team-invitations"><div className="panel-heading"><UserPlus size={18} /><h2>{t("邀请队员")}</h2></div>
+      {identity.captain && inviteCode ? <>
+        <code className="invite-token">{inviteCode}</code>
+        <button className="button" onClick={async () => {
+          try { await navigator.clipboard.writeText(inviteCode); setCopied('已复制组队码') }
+          catch { setCopied('请选择并复制上方组队码') }
+        }}><Copy size={15} />{t("复制组队码")}</button>
+        {copied && <p role="status">{t(copied)}</p>}
+      </> : <p>{identity.captain ? t("请使用建队时保存的组队码邀请队友。服务端仅在建队时返回原码。") : t("请向队长获取组队码。")}</p>}
+      <p className="muted">{t("队友登录参赛账号后，在「我的队伍」中输入组队码即可加入。")}</p>
+    </section></div>
   )
 }
 

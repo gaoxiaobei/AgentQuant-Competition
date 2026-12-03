@@ -14,7 +14,7 @@ export function ValidationGate() {
   const { t } = useLanguage()
   const session = useQuery(sessionQuery)
   const { pathname: returnTo } = useLocation()
-  const allowsDemo = returnTo === '/' || returnTo.startsWith('/runs/')
+  const allowsDemo = returnTo === '/' || returnTo === '/runs' || returnTo.startsWith('/runs/')
   const demo = useQuery({ ...submissionsQuery('demo', 0, 1), enabled: session.data?.kind === 'anonymous' && allowsDemo })
 
   if (session.isPending) return <Loading>{t("正在读取会话…")}</Loading>

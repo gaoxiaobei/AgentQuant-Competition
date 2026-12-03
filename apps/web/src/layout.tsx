@@ -14,7 +14,8 @@ type Item = [path: string, title: string, icon: LucideIcon]
 const publicPages: Item[] = [['/competition', '赛事总览', CalendarClock], ['/data', '数据与工具', Database], ['/leaderboard', '正式榜单', Trophy]]
 const workspace: Item = ['/', '策略验证', ChartNoAxesCombined]
 const team: Item = ['/team', '我的队伍', UsersRound]
-const competitor: Item[] = [workspace, ['/final-submission', '最终提交', Flag], ['/reports', '我的报告', FileText], team]
+const history: Item = ['/runs', '验证历史', Activity]
+const competitor: Item[] = [workspace, history, team, ['/final-submission', '最终提交', Flag], ['/reports', '我的报告', FileText]]
 const staff: Item[] = [['/admin/competition', '赛事配置', Settings2], ['/admin/official-runs', '正式批次', Layers3], ['/admin/reports', '报告与分配', ListChecks], ['/admin/leaderboards', '榜单发布', ClipboardCheck], ['/admin/operations', '运行监控', Activity]]
 const review: Item = ['/reviews', '我的评审', NotebookPen]
 
@@ -37,7 +38,7 @@ export function Layout() {
   const accountRoute = pathname === '/login' || pathname === '/register'
   const demo = useQuery({ ...submissionsQuery('demo', 0, 1), enabled: session.data?.kind === 'anonymous' && !accountRoute })
   const pages = user?.role === 'organizer' ? staff : user?.role === 'reviewer' ? [review]
-    : user ? (user.team_id ? competitor : [team]) : demo.isSuccess && session.data?.kind === 'anonymous' ? [workspace] : []
+    : user ? (user.team_id ? competitor : [team]) : demo.isSuccess && session.data?.kind === 'anonymous' ? [workspace, history] : []
   const home = user ? homeFor(user) : '/competition'
   const active = [...publicPages, ...competitor, ...staff, review].find(([to]) => pathname === to || (to !== '/' && pathname.startsWith(to + '/')))
   const titles: Record<string, string> = { '/login': '账号登录', '/register': '邀请码注册', '/submissions/upload': '上传策略 ZIP' }

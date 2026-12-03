@@ -9,7 +9,7 @@ import { runQuery, submissionsQuery } from '../queries'
 import type { ValidationAccess } from '../session'
 import { readLocal, validationStorageKey } from '../storage'
 import { Feedback, Loading } from '../ui'
-import { CompetitionStatus, useCompetition } from './competition-status'
+import { useCompetition } from './competition-status'
 import { versionLabel } from './workspace'
 
 export default function FinalSubmission() {
@@ -75,10 +75,11 @@ export default function FinalSubmission() {
         <Link to="/" className="text-link">{t("返回策略验证")}</Link>
         <h1>{t("最终提交与回执")}</h1>
       </header>
-      <CompetitionStatus competition={competition} />
+      {competition.query.error && <Feedback error={competition.query.error} retry={() => void competition.query.refetch()} />}
       <div className={captain && (!cutoff || candidate) ? 'workspace-grid' : 'read-only-selection'}>
       <section className="panel">
         <h2>{t("当前生效版本")}</h2>
+        {competition.state?.settings && <p className="muted">{t("验证截止 · 北京时间")} · {formatTime(competition.state.settings.validation_deadline)}</p>}
         {selection.isPending && <Loading>{t("正在读取最终选择…")}</Loading>}
         {selection.isError && <Feedback error={selection.error} retry={() => void selection.refetch()} />}
         {selection.isSuccess && <p><Version item={current} fallback={selection.data?.submission_id} />{selection.data && <> {t("· 修订")} {revision}</>}</p>}
@@ -115,6 +116,7 @@ export default function FinalSubmission() {
           {receipt.data && <dl className="metadata">
             <div><dt>{t("冻结版本")}</dt><dd><Version item={submissions.data?.find(item => item.id === receipt.data?.submission_id)} fallback={receipt.data.submission_id} /></dd></div>
             <div><dt>{t("提交 ID")}</dt><dd><code>{receipt.data.submission_id}</code></dd></div>
+            {receipt.data.archive && <div><dt>SHA-256</dt><dd><code>{receipt.data.archive.artifact_sha256}</code></dd></div>}
             <div><dt>{t("规则版本")}</dt><dd><code>{receipt.data.rules_version}</code></dd></div>
             <div><dt>{t("冻结时间（北京时间）")}</dt><dd>{formatTime(receipt.data.frozen_at)}</dd></div>
           </dl>}
@@ -144,6 +146,6 @@ export default function FinalSubmission() {
 
 function Version({ item, fallback }: { item?: Submission; fallback?: string }) {
   const { t } = useLanguage()
-  if (item) return <strong>{item.name} · {versionLabel(item)}</strong>
+  if (item) return <><strong>{item.name} · {versionLabel(item)}</strong>{item.artifact_sha256 && <span className="digest">SHA-256 <code>{item.artifact_sha256}</code></span>}</>
   return fallback ? <code>{fallback}</code> : <>{t("尚未选择")}</>
 }

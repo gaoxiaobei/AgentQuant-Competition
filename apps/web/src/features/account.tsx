@@ -140,7 +140,7 @@ function readCredentials(fields: FormData): Login {
 export function validationReturnTo(state: unknown) {
   if (typeof state !== 'object' || !state || !('returnTo' in state)) return
   const route = state.returnTo
-  if (typeof route === 'string' && (['/', '/final-submission', '/submissions/upload', '/reports', '/reviews',
+  if (typeof route === 'string' && (['/', '/runs', '/final-submission', '/submissions/upload', '/reports', '/reviews',
     '/admin/operations', '/admin/competition', '/admin/official-runs', '/admin/reports', '/admin/leaderboards'].includes(route)
     || /^\/(runs|reviews|admin\/official-runs)\/[\w-]+$/.test(route))) return route
 }

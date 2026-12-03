@@ -1,19 +1,28 @@
 import { useLanguage } from '../i18n'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { UploadCloud } from 'lucide-react'
-import { useRef, useState } from 'react'
-import { Link, useOutletContext } from 'react-router-dom'
+import { UploadCloud, X } from 'lucide-react'
+import { useLayoutEffect, useRef, useState } from 'react'
+import { useNavigate, useOutletContext } from 'react-router-dom'
 import { api, ApiError } from '../api'
 import type { ValidationAccess } from '../session'
+import type { Submission } from '../api'
 import { readLocal, validationStorageKey, writeLocal } from '../storage'
 import { DownloadLink } from './download-link'
 import { Feedback } from '../ui'
-import { CompetitionStatus, useCompetition } from './competition-status'
+import { useCompetition } from './competition-status'
 
 export default function StrategyUpload() {
+  const navigate = useNavigate()
+  const { scope } = useOutletContext<ValidationAccess>()
+  return <UploadDialog onClose={selected => navigate('/', { replace: true, state: { selected, scope } })} />
+}
+
+export function UploadDialog({ onClose }: { onClose: (selected?: Submission) => void }) {
   const { t } = useLanguage()
   const { scope, csrf } = useOutletContext<ValidationAccess>()
   const competition = useCompetition()
+  const dialog = useRef<HTMLDialogElement>(null)
+  useLayoutEffect(() => { dialog.current?.showModal() }, [])
   const client = useQueryClient()
   const storage = validationStorageKey(scope, 'zip-registration')
   const [ticket, setTicket] = useState(() => readLocal(storage))
@@ -88,11 +97,13 @@ export default function StrategyUpload() {
   }
 
   return (
-    <>
-      <header className="page-heading"><Link to="/" className="text-link">{t("返回策略验证")}</Link><h1>{t("上传策略 ZIP")}</h1>
-      </header>
-      <CompetitionStatus competition={competition} />
-      <section className="panel submission-form upload-form" onDragOver={event => event.preventDefault()}
+    <dialog className="upload-dialog" ref={dialog} aria-labelledby="upload-title"
+      onCancel={event => { event.preventDefault(); if (!transfer.isPending && !save.isPending) onClose(save.data) }}>
+      <header className="dialog-heading"><h2 id="upload-title">{t("上传策略 ZIP")}</h2>
+        <button type="button" className="pref-button" aria-label={t("关闭")} disabled={transfer.isPending || save.isPending} onClick={() => onClose(save.data)}><X size={18} /></button></header>
+      {competition.query.error && <Feedback error={competition.query.error} retry={() => void competition.query.refetch()} />}
+      {competition.state && !competition.open && <p role="status">{t("验证提交已截止")}</p>}
+      <section className="submission-form upload-form" onDragOver={event => event.preventDefault()}
         onDrop={event => { event.preventDefault(); pick(event.dataTransfer.files[0]) }}>
         <p>{t("压缩包最多 2 MiB，解压最多 16 MiB，最多 128 项，根目录须有 strategy.py。")}</p>
         <label className="drop-target" htmlFor="strategy-zip"><UploadCloud size={30} />{t("选择或拖入 ZIP")}</label>
@@ -124,12 +135,12 @@ export default function StrategyUpload() {
             <label htmlFor="zip-name">{t("提交名称")}</label>
             <input id="zip-name" value={name} onChange={event => setName(event.target.value)} maxLength={80} required />
             {save.isError && <Feedback error={save.error} />}
-            {save.isError && <Link to="/" className="text-link">{t("核对提交历史")}</Link>}
+            {save.isError && <button type="button" className="text-link" onClick={() => onClose()}>{t("核对提交历史")}</button>}
             <button className="button primary" disabled={!competition.open || !name.trim() || save.isPending || save.isSuccess}>{t("保存 ZIP 版本")}</button>
-            {save.data && <p role="status">{t("已保存 v")}{save.data.version} · <Link className="text-link" to="/" state={{ selected: save.data, scope }}>{t("前往沙箱试运行")}</Link></p>}
+            {save.data && <p role="status">{t("已保存 v")}{save.data.version} · <button type="button" className="text-link" onClick={() => onClose(save.data)}>{t("前往沙箱试运行")}</button></p>}
           </form>
         )}
       </section>
-    </>
+    </dialog>
   )
 }

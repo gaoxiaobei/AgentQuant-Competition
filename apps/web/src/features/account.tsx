@@ -15,7 +15,8 @@ export function LoginPage() {
   const returnTo = validationReturnTo(location.state)
 
   function destination(identity: Identity) {
-    if (identity.role !== 'participant') return '/team'
+    if (identity.role === 'organizer') return returnTo?.startsWith('/admin/') ? returnTo : '/admin/competition'
+    if (identity.role === 'reviewer') return returnTo?.startsWith('/reviews') ? returnTo : '/reviews'
     if (!identity.team_id) return '/team'
     return returnTo ?? '/'
   }
@@ -135,5 +136,7 @@ function readCredentials(fields: FormData): Login {
 export function validationReturnTo(state: unknown) {
   if (typeof state !== 'object' || !state || !('returnTo' in state)) return
   const route = state.returnTo
-  if (typeof route === 'string' && (route === '/' || route.startsWith('/runs/'))) return route
+  if (typeof route === 'string' && (['/', '/final-submission', '/submissions/upload', '/reports', '/reviews',
+    '/admin/competition', '/admin/official-runs', '/admin/reports', '/admin/leaderboards'].includes(route)
+    || /^\/(runs|reviews|admin\/official-runs)\/[\w-]+$/.test(route))) return route
 }

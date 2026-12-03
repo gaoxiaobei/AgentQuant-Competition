@@ -5,3 +5,6 @@ __pycache__/
 .agentquant/
 node_modules/
 dist/
+image/
+docs/
+design/
